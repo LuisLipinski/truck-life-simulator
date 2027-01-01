@@ -84,6 +84,21 @@ afterEach(() => {
   container = null
 })
 
+describe('My Account status', () => {
+  it('explains an account that signed in without confirming the e-mail', () => {
+    const activeUser = authState.user
+    authState.user = { ...activeUser, status: 'PENDING_VERIFICATION', emailVerified: false }
+    try {
+      act(() => root.render(<AccountPage key="pending" />))
+
+      expect(container.textContent).toContain('Ativa (e-mail não confirmado)')
+      expect(container.textContent).not.toContain('PENDING_VERIFICATION')
+    } finally {
+      authState.user = activeUser
+    }
+  })
+})
+
 describe('My Account password change', () => {
   it('blocks submission when confirmation differs from the new password', async () => {
     globalThis.fetch = vi.fn()

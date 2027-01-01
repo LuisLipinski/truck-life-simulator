@@ -153,7 +153,7 @@ export function LoginPage({ params }) {
   const [feedback, setFeedback] = useState(() => registered ? {
     type: 'success',
     title: 'Conta criada',
-    message: 'Cadastro concluído. Verifique seu e-mail antes de entrar; depois use suas credenciais normalmente.',
+    message: 'Cadastro concluído. Entre com o e-mail e a senha que você acabou de cadastrar.',
   } : null)
   const [submitting, setSubmitting] = useState(false)
 
