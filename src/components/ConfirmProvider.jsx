@@ -2,13 +2,6 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 
 const ConfirmContext = createContext(null)
 
-const TONE_ICONS = {
-  danger: '!',
-  warning: '!',
-  success: '✓',
-  primary: '?',
-}
-
 export function ConfirmProvider({ children }) {
   const [dialog, setDialog] = useState(null)
   const pending = useRef(null)
@@ -96,15 +89,11 @@ export function ConfirmProvider({ children }) {
             aria-labelledby={titleId}
             aria-describedby={descriptionId}
           >
-            <div className="react-confirm-icon" aria-hidden="true">{TONE_ICONS[dialog.tone]}</div>
-            <div className="react-confirm-copy">
-              <span className="eyebrow">Confirmação necessária</span>
-              <h2 id={titleId}>{dialog.title}</h2>
-              <p id={descriptionId}>{dialog.message}</p>
-            </div>
+            <h2 id={titleId}>{dialog.title}</h2>
+            <p id={descriptionId}>{dialog.message}</p>
             <div className="react-confirm-actions">
               <button ref={cancelButton} className="button secondary react-confirm-cancel" type="button" onClick={() => close(false)}>{dialog.cancelLabel}</button>
-              <button className={`button ${dialog.tone === 'danger' ? 'danger' : dialog.tone === 'success' ? 'success' : 'primary'} react-confirm-confirm`} type="button" onClick={() => close(true)}>{dialog.confirmLabel}</button>
+              <button className={`button ${dialog.tone === 'danger' ? 'danger' : 'primary'} react-confirm-confirm`} type="button" onClick={() => close(true)}>{dialog.confirmLabel}</button>
             </div>
           </section>
         </div>

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { careerApi } from '../../lib/careerApi.js'
 import {
   CAREER_IMPORT_ASSOCIATION_UPDATED_EVENT,
@@ -17,15 +17,17 @@ import {
 } from '../../lib/careerServerState.js'
 import { tripApi } from '../../lib/tripApi.js'
 import { CAREER_UPDATED_EVENT, getActiveCareerId } from '../../lib/storage.js'
+import LoadState from '../ui/LoadState.jsx'
 import { useAuth } from './AuthProvider.jsx'
 
-function associationSyncKey(userId, associations) {
-  if (!userId || !associations.length) return null
-  const bindings = associations
+const CareerSyncContext = createContext({ ready: true, revision: 0, failedGames: [], retry: () => {} })
+
+// Identifica o que precisa estar carregado: a conta e as carreiras deste navegador ligadas a ela.
+function syncKeyFor(userId) {
+  const bindings = listCompletedCareerImportAssociations(userId)
     .map((association) => `${association.gameId}:${association.sourceCareerId}:${association.serverCareerId}`)
     .sort()
-    .join('|')
-  return `${userId}:${bindings}`
+  return [userId, ...bindings].join('|')
 }
 
 function mergeServerAssociations(localAssociations, careersByGame) {
@@ -45,53 +47,47 @@ function mergeServerAssociations(localAssociations, careersByGame) {
   return [...localAssociations, ...discovered]
 }
 
-function ServerCareerHydrationGate() {
-  return (
-    <div className="backend-loading-overlay" role="status" aria-live="polite" aria-label="Sincronizando carreira">
-      <div className="backend-loading-card">
-        <span className="eyebrow">Carreira conectada</span>
-        <h2>Sincronizando com o servidor…</h2>
-        <p>Aguarde a confirmação do backend antes de continuar. O backup local não será usado como fallback durante esta sincronização.</p>
-      </div>
-    </div>
-  )
+// `failedGames` diz de quais jogos a lista da conta não chegou: sem isso, a tela pareceria vazia.
+export const useCareerSync = () => useContext(CareerSyncContext)
+
+// Envolve as telas de carreira: elas só abrem quando as carreiras da conta chegaram do servidor.
+export function CareerSyncGate({ children }) {
+  const { ready, revision } = useContext(CareerSyncContext)
+  if (!ready) return <main className="page-shell narrow-shell"><LoadState loading loadingText="Carregando as carreiras da sua conta…" /></main>
+  return <Fragment key={revision}>{children}</Fragment>
 }
 
 export default function CareerServerProvider({ children }) {
   const auth = useAuth()
   const [revision, setRevision] = useState(0)
   const [readyKey, setReadyKey] = useState(null)
+  const [failedGames, setFailedGames] = useState([])
 
-  const authenticatedUserId = auth.isAuthenticated && auth.user?.id ? String(auth.user.id) : ''
-  const currentAssociations = authenticatedUserId
-    ? listCompletedCareerImportAssociations(authenticatedUserId)
-    : []
-  const currentSyncKey = associationSyncKey(authenticatedUserId, currentAssociations)
-  const waitingForServerCareer = Boolean(currentSyncKey && readyKey !== currentSyncKey)
+  const userId = auth.isAuthenticated && auth.user?.id ? String(auth.user.id) : ''
+  const ready = !userId || readyKey === syncKeyFor(userId)
 
   const sync = useCallback(async () => {
-    if (!auth.isAuthenticated || !auth.user?.id) {
+    if (!userId) {
       clearServerCareerState()
       setReadyKey(null)
+      setFailedGames([])
       setRevision((value) => value + 1)
       return
     }
 
-    const userId = String(auth.user.id)
+    const syncKey = syncKeyFor(userId)
     const localAssociations = listCompletedCareerImportAssociations(userId)
     const careersByGame = {}
+    const failed = []
     await Promise.all(['ats', 'ets2'].map(async (gameId) => {
       try {
         careersByGame[gameId] = await careerApi.list(gameId)
       } catch {
         careersByGame[gameId] = []
+        failed.push(gameId)
       }
     }))
     const associations = mergeServerAssociations(localAssociations, careersByGame)
-    const syncKey = associationSyncKey(userId, associations)
-
-    if (syncKey) setReadyKey(null)
-
     replaceServerCareerBindings(associations)
     getActiveCareerId('ats')
     getActiveCareerId('ets2')
@@ -128,11 +124,12 @@ export default function CareerServerProvider({ children }) {
     }))
 
     setReadyKey(syncKey)
+    setFailedGames(failed)
     setRevision((value) => value + 1)
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(CAREER_UPDATED_EVENT, { detail: { source: 'server-sync' } }))
     }
-  }, [auth.isAuthenticated, auth.user?.id])
+  }, [userId])
 
   useEffect(() => {
     sync()
@@ -141,13 +138,12 @@ export default function CareerServerProvider({ children }) {
   useEffect(() => {
     if (typeof window === 'undefined') return undefined
     const onAssociationUpdated = (event) => {
-      if (String(event.detail?.userId || '') === String(auth.user?.id || '')) sync()
+      if (String(event.detail?.userId || '') === userId) sync()
     }
     window.addEventListener(CAREER_IMPORT_ASSOCIATION_UPDATED_EVENT, onAssociationUpdated)
     return () => window.removeEventListener(CAREER_IMPORT_ASSOCIATION_UPDATED_EVENT, onAssociationUpdated)
-  }, [auth.user?.id, sync])
+  }, [sync, userId])
 
-  if (waitingForServerCareer) return <ServerCareerHydrationGate />
-
-  return <Fragment key={revision}>{children}</Fragment>
+  const value = useMemo(() => ({ ready, revision, failedGames, retry: sync }), [failedGames, ready, revision, sync])
+  return <CareerSyncContext.Provider value={value}>{children}</CareerSyncContext.Provider>
 }

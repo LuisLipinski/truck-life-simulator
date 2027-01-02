@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import SlowServerNote from '../ui/SlowServerNote.jsx'
 import { useAuth } from './AuthProvider.jsx'
 
 export function normalizeReturnTo(value, fallback = '/') {
@@ -17,38 +18,30 @@ export default function ProtectedRoute({ children, returnTo = '/' }) {
     }
   }, [auth.status, safeReturnTo])
 
-  if (auth.status === 'loading') {
-    return (
-      <main className="page-shell form-shell">
-        <div className="empty-state" role="status">
-          <h2>Restaurando sua sessão…</h2>
-          <p>Estamos verificando com segurança se sua conta ainda está conectada.</p>
-        </div>
-      </main>
-    )
-  }
+  if (auth.isAuthenticated) return children
 
   if (auth.status === 'error') {
     return (
-      <main className="page-shell form-shell">
+      <main className="page-shell narrow-shell">
         <div className="empty-state" role="alert">
-          <h2>Não foi possível validar sua sessão</h2>
-          <p>A API está temporariamente indisponível. Sua carreira local continua preservada neste dispositivo.</p>
-          <a className="button secondary compact" href="#/">Voltar ao simulador</a>
+          <h1>Não deu para abrir sua conta</h1>
+          <p>O servidor não respondeu. As carreiras deste navegador continuam aqui.</p>
+          <div className="button-row">
+            <button className="button primary" type="button" onClick={() => window.location.reload()}>Tentar novamente</button>
+            <a className="button secondary" href="#/">Ir para o início</a>
+          </div>
         </div>
       </main>
     )
   }
 
-  if (!auth.isAuthenticated) {
-    return (
-      <main className="page-shell form-shell">
-        <div className="empty-state" role="status">
-          <h2>Redirecionando para o login…</h2>
-        </div>
-      </main>
-    )
-  }
-
-  return children
+  return (
+    <main className="page-shell narrow-shell">
+      <div className="empty-state" role="status">
+        <h1>{auth.status === 'loading' ? 'Abrindo sua conta…' : 'Você precisa entrar'}</h1>
+        <p>{auth.status === 'loading' ? 'Conferindo se você já está conectado.' : 'Levando você para a tela de entrada.'}</p>
+        <SlowServerNote active={auth.status === 'loading'} />
+      </div>
+    </main>
+  )
 }

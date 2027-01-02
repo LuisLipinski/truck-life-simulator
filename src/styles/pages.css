@@ -1,0 +1,90 @@
+/* Barra do app */
+.app-bar { position: relative; z-index: 100; display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 56px; padding: 0 20px; border-bottom: 1px solid var(--lane); background: var(--asphalt); }
+.app-brand { color: var(--text); font-weight: 800; text-decoration: none; }
+.app-bar-status { color: var(--haze); }
+.app-bar-login { padding: 9px 16px; border: 1px solid var(--lane-strong); border-radius: var(--radius-control); color: var(--text); font-weight: 700; text-decoration: none; }
+.app-bar-login:hover { border-color: var(--haze); }
+.account-menu { position: relative; }
+.account-menu-button { position: relative; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 8px; border: 0; border-radius: var(--radius-control); background: none; font-weight: 600; cursor: pointer; }
+.account-menu-button:hover { background: var(--asphalt-light); }
+.account-initial { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--sign); color: #fff; font-weight: 800; }
+.account-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-dot { position: absolute; top: 5px; left: 33px; width: 10px; height: 10px; border: 2px solid var(--asphalt); border-radius: 50%; background: var(--amber); }
+.account-menu-items { position: absolute; top: calc(100% + 6px); right: 0; display: grid; min-width: 250px; padding: 6px; border: 1px solid var(--lane-strong); border-radius: var(--radius-control); background: var(--asphalt-light); box-shadow: 0 14px 34px rgba(0, 0, 0, .5); }
+.account-menu-items a, .account-menu-items button { padding: 11px 12px; border: 0; border-radius: 6px; background: none; color: var(--text); font-weight: 600; text-align: left; text-decoration: none; cursor: pointer; }
+.account-menu-items a:hover, .account-menu-items button:hover { background: var(--lane); }
+.account-menu-items .session-migration-link { color: var(--amber); }
+
+/* Início */
+.home-heading { max-width: 620px; padding: 28px 0 8px; }
+.home-heading h1 { font-size: clamp(1.875rem, 1.3rem + 2.6vw, 2.875rem); font-weight: 800; }
+.home-heading p { margin-top: 10px; color: var(--haze); font-size: 1.125rem; }
+.game-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 20px; }
+.game-card { overflow: hidden; border: 1px solid var(--lane); border-radius: var(--radius-panel); background: var(--asphalt); color: var(--text); text-decoration: none; }
+.game-card:hover { border-color: var(--signal); color: var(--text); }
+.game-card img { display: block; width: 100%; aspect-ratio: 460 / 215; object-fit: cover; background: var(--asphalt-light); }
+.game-card-copy { display: grid; gap: 4px; padding: 18px 20px 20px; color: var(--haze); }
+.game-card-copy strong { color: var(--text); font-size: 1.25rem; }
+.game-card-count { margin-top: 6px; color: var(--signal-text); font-weight: 700; }
+.home-footer { color: var(--haze); }
+
+/* Lista de carreiras */
+.careers-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.career-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 20px; }
+.career-card { position: relative; display: flex; flex-direction: column; gap: 14px; }
+.career-card:hover { border-color: var(--signal); }
+.career-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.career-card-place { margin-top: -12px; color: var(--haze); }
+.career-card-link { margin-top: auto; font-weight: 700; text-decoration: none; }
+.career-card-link::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-panel); }
+.career-card-link:focus-visible { outline: none; }
+.career-card:has(.career-card-link:focus-visible) { outline: 3px solid var(--signal); outline-offset: 2px; }
+.career-delete-icon, .career-select-checkbox { position: relative; z-index: 1; margin: -6px -6px 0 0; }
+.career-card-selecting { border-style: dashed; }
+.career-select-checkbox::before { content: ""; position: absolute; inset: -60px -60px -400px -600px; }
+.career-card-selecting { overflow: hidden; cursor: pointer; }
+.career-card-selected { border-style: solid; border-color: var(--signal); background: rgba(46, 168, 234, .1); }
+.career-export-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.careers-tools { display: grid; gap: 14px; margin-top: 12px; }
+.game-resource-links { color: var(--haze); font-size: .9375rem; }
+
+/* Nova carreira */
+.career-start-summary { margin-top: 22px; }
+.tutorial-opt-in { margin-top: 18px; }
+.form-panel > .submit-button { width: 100%; }
+.setup-costs legend { margin-bottom: 12px; }
+.setup-costs .button-row { margin-top: 14px; }
+
+/* Fases */
+.phase-list { display: grid; gap: 14px; }
+.phase-card { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 20px 22px; border: 1px solid var(--lane); border-radius: var(--radius-panel); background: var(--asphalt); color: var(--text); text-decoration: none; }
+.phase-card p { margin-top: 4px; color: var(--haze); }
+a.phase-card:hover { border-color: var(--signal); color: var(--text); }
+.phase-card.current { border-color: var(--sign); }
+.phase-card.disabled { background: none; }
+.phase-card.disabled h2 { color: var(--haze); }
+.phase-state { color: var(--haze); font-size: .875rem; font-weight: 600; }
+.phase-card.current .phase-state { color: var(--sign-text); }
+.phase-action { flex: none; color: var(--signal-text); font-weight: 700; }
+
+/* Conta */
+.auth-shell { width: min(460px, 100% - 28px); }
+.auth-panel > * + .stack-form, .auth-panel > .note { margin: 0 0 16px; }
+.auth-switch, .auth-inline-cta { display: block; margin-top: 18px; color: var(--haze); }
+.auth-panel > h2 { margin: 26px 0 12px; }
+.account-details-panel .panel-heading { margin-bottom: 0; }
+.account-details-panel .note { margin-top: 16px; }
+.migration-list { display: grid; padding: 0; list-style: none; }
+.migration-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 14px 0; border-top: 1px solid var(--lane); }
+.migration-list li > div { flex: 1 1 280px; }
+.migration-list li p { color: var(--haze); }
+.migration-list li .note { flex-basis: 100%; color: var(--text); }
+.migration-list .button { margin: 0; }
+
+@media (max-width: 760px) {
+  .app-bar { padding: 0 14px; }
+  .home-heading { padding-top: 12px; }
+  .account-name { max-width: 110px; }
+  .careers-heading .button { width: 100%; }
+  .phase-card { padding: 16px; }
+}

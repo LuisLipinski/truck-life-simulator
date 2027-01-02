@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { ApiProblemError, authApi, refreshAccessSession } from '../../lib/authApi.js'
+import { accountExpected, forgetAccount, rememberAccount } from '../../lib/accountHint.js'
 import { beginBackendActivity } from '../../lib/backendActivity.js'
 import { retryTransientBackend } from '../../lib/backendRetry.js'
 import {
@@ -13,6 +14,7 @@ const fallbackAuth = {
   user: null,
   error: null,
   isAuthenticated: false,
+  waitingForAccount: false,
   async login(credentials) {
     const session = await authApi.login(credentials)
     setAccessSession(session)
@@ -46,6 +48,7 @@ export function AuthProvider({ children }) {
     user: null,
     error: null,
   })
+  const [hadAccount] = useState(accountExpected)
 
   useEffect(() => {
     let active = true
@@ -111,23 +114,10 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  // A dica só muda com uma resposta definitiva do servidor; falha de rede não apaga a sessão lembrada.
   useEffect(() => {
-    if (state.status === 'loading') {
-      delete document.documentElement.dataset.authResolved
-    } else {
-      document.documentElement.dataset.authResolved = 'true'
-    }
-
-    if (state.status === 'authenticated') {
-      document.documentElement.dataset.authenticated = 'true'
-    } else {
-      delete document.documentElement.dataset.authenticated
-    }
-
-    return () => {
-      delete document.documentElement.dataset.authResolved
-      delete document.documentElement.dataset.authenticated
-    }
+    if (state.status === 'authenticated') rememberAccount()
+    else if (state.status === 'anonymous') forgetAccount()
   }, [state.status])
 
   const login = useCallback(async (credentials) => {
@@ -162,10 +152,12 @@ export function AuthProvider({ children }) {
   const value = useMemo(() => ({
     ...state,
     isAuthenticated: state.status === 'authenticated',
+    // Verdadeiro só para quem já usou uma conta aqui: os demais jogam sem esperar o servidor.
+    waitingForAccount: hadAccount && (state.status === 'loading' || state.status === 'error'),
     login,
     logout,
     refreshUser,
-  }), [state, login, logout, refreshUser])
+  }), [state, hadAccount, login, logout, refreshUser])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

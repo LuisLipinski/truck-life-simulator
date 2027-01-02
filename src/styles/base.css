@@ -1,0 +1,69 @@
+/* Cores e medidas do app. Os nomes vêm da estrada à noite: asfalto, faixa, neblina, placa. */
+:root {
+  color-scheme: dark;
+  --night: #0a1120;
+  --asphalt: #141d2e;
+  --asphalt-light: #1c2840;
+  --lane: #2a374d;
+  --lane-strong: #43546f;
+  --text: #eef3fa;
+  --haze: #9fb0c8;
+  --signal: #2ea8ea;
+  --signal-text: #7cc9f5;
+  --on-signal: #06121f;
+  --amber: #f5b83d;
+  --sign: #1fa45c;
+  --sign-text: #6fdba0;
+  --stop: #e5484d;
+  --stop-text: #ff9a9d;
+  --radius-panel: 12px;
+  --radius-control: 8px;
+  --bottom-nav: 0px;
+  font-family: "Overpass Variable", "Segoe UI", system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--night); }
+body { margin: 0; min-width: 320px; min-height: 100vh; color: var(--text); background: var(--night); overflow-wrap: break-word; }
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: var(--signal-text); text-underline-offset: 3px; }
+a:hover { color: var(--text); }
+img { max-width: 100%; }
+
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
+h1, h2, h3 { line-height: 1.2; text-wrap: balance; }
+h1 { font-size: clamp(1.625rem, 1.3rem + 1.4vw, 2.125rem); font-weight: 750; }
+h2 { font-size: 1.25rem; font-weight: 700; }
+h3 { font-size: 1.0625rem; font-weight: 700; }
+p { text-wrap: pretty; }
+small { font-size: .875rem; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+legend { padding: 0; font-weight: 700; }
+code { padding: 1px 5px; border-radius: 4px; background: var(--night); font-size: .9em; }
+
+:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+[tabindex="-1"]:focus-visible { outline: none; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.positive { color: var(--sign-text); }
+.negative { color: var(--stop-text); }
+.muted { color: var(--haze); }
+.icon { flex: none; width: 1.25em; height: 1.25em; fill: currentColor; }
+
+.page-shell { width: min(1080px, 100% - 40px); margin: 0 auto; padding: 24px 0 64px; }
+.page-shell, .phase1-content, .stack, .rules { display: flex; flex-direction: column; gap: 20px; }
+.narrow-shell { width: min(760px, 100% - 40px); }
+.page-heading p { margin-top: 6px; max-width: 65ch; color: var(--haze); }
+.back-link { align-self: flex-start; padding: 6px 0; border: 0; background: none; color: var(--haze); font-weight: 600; text-decoration: none; cursor: pointer; }
+.back-link:hover { color: var(--text); }
+
+@media (max-width: 760px) {
+  .page-shell, .narrow-shell { width: calc(100% - 28px); padding-top: 14px; }
+  .page-shell, .phase1-content, .stack, .rules { gap: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

@@ -22,13 +22,14 @@ export default function PremiumGate({
 }) {
   const entitlements = useEntitlements()
 
-  const loading = entitlements.status === 'loading'
+  // Sem resposta do servidor, nada é anunciado como bloqueado: quem decide de verdade é a API.
+  const unknown = entitlements.status !== 'ready'
   const denied = locked === undefined
     ? !entitlements.hasFeature(feature)
     : Boolean(locked)
 
-  if (!loading && !denied) return children
-  if (!loading && fallback) return fallback
+  if (unknown || !denied) return children
+  if (fallback) return fallback
 
   if (variant === 'control') {
     return (

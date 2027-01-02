@@ -1,424 +1,212 @@
 import { useEffect, useRef, useState } from 'react'
 import { careerApi } from '../lib/careerApi.js'
 import { setServerCareerSnapshot } from '../lib/careerServerState.js'
+import { formatCurrency } from '../lib/money.js'
 import { phase2Api } from '../lib/phase2Api.js'
 import { CAREER_UPDATED_EVENT } from '../lib/storage.js'
+import { WEEKDAY_OPTIONS, weekdayLabel } from '../lib/tripWeek.js'
 import { vehicleApi } from '../lib/vehicleApi.js'
 import { useGame } from './GameContext.jsx'
 import { useToast } from './ToastProvider.jsx'
-
-const DAY_OPTIONS = [
-  ['MONDAY', 'Segunda-feira'],
-  ['TUESDAY', 'Terça-feira'],
-  ['WEDNESDAY', 'Quarta-feira'],
-  ['THURSDAY', 'Quinta-feira'],
-  ['FRIDAY', 'Sexta-feira'],
-  ['SATURDAY', 'Sábado'],
-  ['SUNDAY', 'Domingo'],
-]
-
-function money(value, currency) {
-  try {
-    return new Intl.NumberFormat('pt-BR', {
-      style: 'currency',
-      currency: currency || 'USD',
-    }).format(Number(value || 0))
-  } catch {
-    return `${currency || ''} ${Number(value || 0).toFixed(2)}`.trim()
-  }
-}
+import AppLink from './ui/AppLink.jsx'
+import { Field } from './ui/Field.jsx'
+import LoadState from './ui/LoadState.jsx'
 
 function operationId() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`
 }
 
-function jurisdictionName(game, countryCode, stateCode) {
+const locationsOf = (game) => (game.id === 'ets2' ? game.countryOptions : game.stateOptions) || []
+
+function locationName(game, countryCode, stateCode) {
   const code = game.id === 'ets2' ? countryCode : stateCode
-  const options = game.id === 'ets2' ? (game.countryOptions || []) : (game.stateOptions || [])
-  return options.find((item) => item.code === code)?.name || code || 'Não informada'
+  return locationsOf(game).find((item) => item.code === code)?.name || code || 'não informado'
+}
+
+// O acerto com a empresa antiga e a escolha da transportadora, antes de a Fase 2 começar.
+function TransitionForm({ career, transition, onCompleted }) {
+  const game = useGame()
+  const ets2 = game.id === 'ets2'
+  // Repetir um pedido que ficou sem resposta usa o mesmo número, para o servidor não registrar duas vezes.
+  const operation = useRef(null)
+  const [form, setForm] = useState({ affiliation: 'CURRENT_COMPANY', carrierName: '', carrierLocation: '', effectiveDay: '' })
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState(null)
+  const otherCompany = form.affiliation === 'OTHER_COMPANY'
+  const set = (key) => (event) => { setForm((current) => ({ ...current, [key]: event.target.value })); setError(null) }
+
+  async function submit(event) {
+    event.preventDefault()
+    const carrierName = form.carrierName.trim()
+    if (otherCompany && !carrierName) return setError('Informe o nome da nova transportadora.')
+    if (otherCompany && !form.carrierLocation) return setError(`Escolha o ${ets2 ? 'país' : 'estado'} da nova transportadora.`)
+    if (!form.effectiveDay) return setError('Escolha o dia em que a mudança passa a valer.')
+
+    operation.current ||= operationId()
+    setSubmitting(true)
+    try {
+      await onCompleted(await phase2Api.completeTransition(game.id, career.serverCareerId, {
+        operationId: operation.current,
+        affiliation: form.affiliation,
+        ...(otherCompany ? { carrierName, [ets2 ? 'carrierCountryCode' : 'carrierStateCode']: form.carrierLocation } : {}),
+        effectiveDay: form.effectiveDay,
+        expectedBalance: Number(transition.currentBalance || 0).toFixed(2),
+      }))
+    } catch (nextError) {
+      setError(nextError?.message || 'O servidor não respondeu. Tente de novo em instantes.')
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <section className="panel phase2-transition" aria-labelledby="phase2-transition-title">
+      <header className="panel-heading">
+        <h2 id="phase2-transition-title">Falta combinar com quem você vai rodar</h2>
+        <p>Você comprou o caminhão e deixa de ser funcionário da {transition.previousCompanyName}. Agora escolha a transportadora em que vai trabalhar como agregado.</p>
+      </header>
+      <dl className="lines">
+        <div><dt>Saída da {transition.previousCompanyName}<small>{locationName(game, transition.terminationCountryCode, transition.terminationStateCode)}, semana {transition.terminationOperationalWeek}</small></dt><dd>{formatCurrency(transition.statutorySettlementAmount, transition.displayCurrency)} de acerto</dd></div>
+      </dl>
+      <p className="form-hint">{transition.policySummary} Salários pendentes continuam vindo pelo holerite.{transition.policySource && <> <a href={transition.policySource} target="_blank" rel="noreferrer">Ver a regra</a></>}</p>
+
+      <form onSubmit={submit}>
+        <fieldset disabled={submitting}>
+          <div className="field-grid">
+            <Field label="Transportadora">
+              <select name="affiliation" value={form.affiliation} onChange={set('affiliation')}>
+                <option value="CURRENT_COMPANY">Continuar com a {transition.previousCompanyName}</option>
+                <option value="OTHER_COMPANY">Ir para outra empresa</option>
+              </select>
+            </Field>
+            {otherCompany && (
+              <>
+                <Field label="Nome da transportadora"><input name="carrierName" value={form.carrierName} onChange={set('carrierName')} maxLength={160} placeholder={game.companyPlaceholder ? `Ex.: ${game.companyPlaceholder}` : undefined} required /></Field>
+                <Field label={ets2 ? 'País da transportadora' : 'Estado da transportadora'} hint="Vai definir o pagamento por frete.">
+                  <select name="carrierLocation" value={form.carrierLocation} onChange={set('carrierLocation')} required>
+                    <option value="">Escolha</option>
+                    {locationsOf(game).map((location) => <option value={location.code} key={location.code}>{ets2 && location.flag ? `${location.flag} ` : ''}{location.name}</option>)}
+                  </select>
+                </Field>
+              </>
+            )}
+            <Field label="Vale a partir de">
+              <select name="effectiveDay" value={form.effectiveDay} onChange={set('effectiveDay')} required>
+                <option value="">Escolha o dia</option>
+                {WEEKDAY_OPTIONS.map((day) => <option value={day.value.toUpperCase()} key={day.value}>{day.label}</option>)}
+              </select>
+            </Field>
+          </div>
+          {error && <p className="note error" role="alert">{error}</p>}
+          <button className="button primary" type="submit">{submitting ? 'Salvando…' : 'Começar a Fase 2'}</button>
+        </fieldset>
+      </form>
+    </section>
+  )
 }
 
 export default function Phase2Page({ career, onBack }) {
   const game = useGame()
   const toast = useToast()
-  const transitionOperation = useRef(null)
-  const [vehicles, setVehicles] = useState([])
-  const [transition, setTransition] = useState(null)
-  const [status, setStatus] = useState('loading')
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [affiliation, setAffiliation] = useState('CURRENT_COMPANY')
-  const [carrierName, setCarrierName] = useState('')
-  const [carrierLocation, setCarrierLocation] = useState('')
-  const [effectiveDay, setEffectiveDay] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [transitionError, setTransitionError] = useState(null)
+  const [attempt, setAttempt] = useState(0)
+  const connected = Boolean(career?.serverBacked && career?.serverCareerId)
+  const inPhase2 = Number(career?.currentPhase || 1) >= 2
 
   useEffect(() => {
-    if (!career?.serverBacked || !career?.serverCareerId) {
-      setStatus('error')
-      setError(new Error('A Fase 2 exige uma carreira conectada ao servidor.'))
+    if (!connected || !inPhase2) {
+      setLoading(false)
       return undefined
     }
-
     const controller = new AbortController()
-    let active = true
-    setStatus('loading')
+    const options = { signal: controller.signal }
+    setLoading(true)
     setError(null)
+    Promise.all([
+      vehicleApi.list(game.id, career.serverCareerId, options),
+      phase2Api.transition(game.id, career.serverCareerId, options),
+    ]).then(([vehicles, transition]) => {
+      if (controller.signal.aborted) return
+      const items = Array.isArray(vehicles) ? vehicles : []
+      setData({ vehicle: items.find((item) => item.status === 'ACTIVE') || items[0] || null, transition })
+    }).catch((nextError) => {
+      if (!controller.signal.aborted) setError(nextError)
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false)
+    })
+    return () => controller.abort()
+  }, [attempt, career?.serverCareerId, connected, game.id, inPhase2])
 
-    ;(async () => {
-      try {
-        const vehicleItems = await vehicleApi.list(game.id, career.serverCareerId, { signal: controller.signal })
-        if (!active) return
-        const nextVehicles = Array.isArray(vehicleItems) ? vehicleItems : []
-        setVehicles(nextVehicles)
-
-        const activeVehicle = nextVehicles.find((item) => item.status === 'ACTIVE') || nextVehicles[0] || null
-        const unlocked = Number(career?.currentPhase || 1) >= 2 && Boolean(activeVehicle)
-        if (!unlocked) {
-          setTransition(null)
-          setStatus('ready')
-          return
-        }
-
-        const nextTransition = await phase2Api.transition(game.id, career.serverCareerId, { signal: controller.signal })
-        if (!active) return
-        setTransition(nextTransition)
-        setStatus('ready')
-      } catch (nextError) {
-        if (!active || nextError?.name === 'AbortError') return
-        setError(nextError)
-        setStatus('error')
-      }
-    })()
-
-    return () => {
-      active = false
-      controller.abort()
-    }
-  }, [career?.serverBacked, career?.serverCareerId, career?.currentPhase, game.id])
-
-  useEffect(() => {
-    if (transition?.status !== 'PENDING') return undefined
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = previousOverflow
-    }
-  }, [transition?.status])
-
-  const activeVehicle = vehicles.find((item) => item.status === 'ACTIVE') || vehicles[0] || null
-  const unlocked = Number(career?.currentPhase || 1) >= 2 && Boolean(activeVehicle)
-  const locationOptions = game.id === 'ets2' ? (game.countryOptions || []) : (game.stateOptions || [])
-  const carrier = transition?.carrierContract || null
-
-  async function completeTransition(event) {
-    event.preventDefault()
-    setTransitionError(null)
-
-    if (!effectiveDay) {
-      setTransitionError('Selecione o dia da semana em que a mudança passa a valer.')
-      return
-    }
-    if (affiliation === 'OTHER_COMPANY' && !carrierName.trim()) {
-      setTransitionError('Informe o nome da nova transportadora.')
-      return
-    }
-    if (affiliation === 'OTHER_COMPANY' && !carrierLocation) {
-      setTransitionError(`Selecione o ${game.id === 'ets2' ? 'país' : 'estado'} da nova transportadora.`)
-      return
-    }
-
-    transitionOperation.current ||= operationId()
-    setSubmitting(true)
+  async function completeTransition(transition) {
+    setData((current) => ({ ...current, transition }))
     try {
-      const next = await phase2Api.completeTransition(game.id, career.serverCareerId, {
-        operationId: transitionOperation.current,
-        affiliation,
-        ...(affiliation === 'OTHER_COMPANY' ? { carrierName: carrierName.trim() } : {}),
-        ...(affiliation === 'OTHER_COMPANY' && game.id === 'ets2'
-          ? { carrierCountryCode: carrierLocation }
-          : {}),
-        ...(affiliation === 'OTHER_COMPANY' && game.id === 'ats'
-          ? { carrierStateCode: carrierLocation }
-          : {}),
-        effectiveDay,
-        expectedBalance: Number(transition.currentBalance || 0).toFixed(2),
-      })
-
-      transitionOperation.current = null
-      setTransition(next)
-      try {
-        const refreshed = await careerApi.get(game.id, career.serverCareerId)
-        setServerCareerSnapshot(game.id, career.id, refreshed)
-      } catch {
-        // A mutação já foi confirmada pelo backend. O evento abaixo permite nova hidratação sem repetir a operação.
-      }
-      window.dispatchEvent(new CustomEvent(CAREER_UPDATED_EVENT, {
-        detail: { careerId: career.id, gameId: game.id, source: 'phase2-transition' },
-      }))
-      toast.success('Transição para a Fase 2 concluída.', { title: 'Agora você é agregado' })
-    } catch (nextError) {
-      setTransitionError(nextError?.message || 'Não foi possível concluir a transição para a Fase 2.')
-    } finally {
-      setSubmitting(false)
+      setServerCareerSnapshot(game.id, career.id, await careerApi.get(game.id, career.serverCareerId))
+    } catch {
+      // A mudança já está salva; a carreira é relida na próxima abertura.
     }
+    window.dispatchEvent(new CustomEvent(CAREER_UPDATED_EVENT, { detail: { careerId: career.id, gameId: game.id, source: 'phase2-transition' } }))
+    toast.success(`Você agora é agregado da ${transition.carrierContract?.carrierName || transition.previousCompanyName}.`, { title: 'Fase 2 iniciada' })
   }
 
-  if (!unlocked && status !== 'loading') {
+  const backButton = <button className="back-link" type="button" onClick={onBack}>← Fases</button>
+  const phase1Link = (tab) => `${game.routes.phase1}?career=${encodeURIComponent(career?.id || '')}&tab=${tab}`
+
+  if (!connected || !inPhase2) {
     return (
-      <main className="page-shell form-shell">
-        <button className="back-link" type="button" onClick={onBack} disabled={transition?.status === 'PENDING'}>← Voltar para fases</button>
+      <main className="page-shell narrow-shell">
+        {backButton}
         <div className="empty-state">
-          <h2>Fase 2 ainda bloqueada</h2>
-          <p>Adquira o primeiro caminhão próprio, à vista ou financiado, para desbloquear esta etapa.</p>
+          <h1>A Fase 2 ainda está bloqueada</h1>
+          <p>{connected ? 'Ela abre quando você compra o primeiro caminhão, à vista ou financiado.' : 'Ela precisa de uma carreira salva na sua conta, com o primeiro caminhão comprado.'}</p>
+          {connected && <AppLink className="button primary" to={phase1Link('financing')}>Comprar o caminhão</AppLink>}
         </div>
       </main>
     )
   }
 
+  if (loading || error || !data?.vehicle) {
+    return <main className="page-shell narrow-shell">{backButton}<LoadState loading={loading} loadingText="Carregando a Fase 2…" title="A Fase 2 não carregou" error={error} onRetry={() => setAttempt((value) => value + 1)} /></main>
+  }
+
+  const { vehicle, transition } = data
+  const carrier = transition?.carrierContract
+
   return (
-    <main className="page-shell wide-shell">
-      <button className="back-link" type="button" onClick={onBack} disabled={transition?.status === 'PENDING'}>← Voltar para fases</button>
+    <main className="page-shell narrow-shell">
+      {backButton}
+      <header className="page-heading"><h1>Fase 2: caminhão próprio</h1><p>{career.driverName}, com um {vehicle.make} {vehicle.model}.</p></header>
 
-      <section className="page-heading centered">
-        <span className="eyebrow">Fase 2 • {game.shortName}</span>
-        <h1>Caminhão próprio</h1>
-        <p>A aquisição do primeiro caminhão encerra a etapa de motorista empregado e inicia sua operação como agregado.</p>
-      </section>
+      {transition?.status === 'PENDING'
+        ? <TransitionForm career={career} transition={transition} onCompleted={completeTransition} />
+        : (
+          <section className="panel">
+            <header className="panel-heading"><h2>A Fase 2 ainda está em construção</h2><p>Os fretes como agregado, o combustível e a manutenção ainda não existem aqui. Seu caminhão, suas dívidas e seu saldo ficam guardados.</p></header>
+            <div className="button-row">
+              <AppLink className="button secondary" to={phase1Link('financing')}>Ver parcelas</AppLink>
+              <AppLink className="button secondary" to={phase1Link('payslip')}>Ver holerites</AppLink>
+            </div>
+          </section>
+        )}
 
-      {status === 'loading' && (
-        <section className="panel"><p>Preparando sua transição para a Fase 2…</p></section>
-      )}
-
-      {status === 'error' && (
-        <section className="panel server-cutover-guard" role="alert">
-          <h2>Não foi possível preparar a Fase 2</h2>
-          <p>{error?.message || 'Tente novamente.'}</p>
+      {carrier && (
+        <section className="panel">
+          <header className="panel-heading"><h2>Agregado da {carrier.carrierName}</h2></header>
+          <dl className="lines">
+            <div><dt>{game.id === 'ets2' ? 'País do contrato' : 'Estado do contrato'}<small>Vai definir o pagamento por frete</small></dt><dd>{locationName(game, carrier.jurisdictionCountryCode, carrier.jurisdictionStateCode)}</dd></div>
+            <div><dt>Início</dt><dd>Semana {carrier.startedOperationalWeek}, {weekdayLabel(String(carrier.startedEffectiveDay || '').toLowerCase()).toLowerCase()}</dd></div>
+          </dl>
         </section>
       )}
 
-      {status === 'ready' && activeVehicle && (
-        <>
-          <section className="phase1-status-grid finance-summary-grid">
-            <article className="panel phase1-metric">
-              <span className="metric-label">Caminhão</span>
-              <strong className="metric-value">{activeVehicle.make} {activeVehicle.model}</strong>
-              <span className="metric-detail">{activeVehicle.modelYear || 'Ano não informado'}</span>
-            </article>
-            <article className="panel phase1-metric">
-              <span className="metric-label">Aquisição</span>
-              <strong className="metric-value">{activeVehicle.acquisitionType === 'FINANCED' ? 'Financiado' : 'À vista'}</strong>
-              <span className="metric-detail">
-                {activeVehicle.vehicleCondition === 'USED' ? 'Usado' : activeVehicle.vehicleCondition === 'NEW' ? 'Novo' : 'Condição não informada'}
-                {' · '}
-                {game.id === 'ets2' ? activeVehicle.purchaseCountryCode : activeVehicle.purchaseStateCode}
-              </span>
-            </article>
-            <article className="panel phase1-metric">
-              <span className="metric-label">Odômetro inicial</span>
-              <strong className="metric-value">{Number(activeVehicle.initialOdometer || 0).toLocaleString('pt-BR')}</strong>
-              <span className="metric-detail">{game.distanceUnit}</span>
-            </article>
-            <article className="panel phase1-metric">
-              <span className="metric-label">Entrada na Fase 2</span>
-              <strong className="metric-value">Semana {activeVehicle.acquiredOperationalWeek}</strong>
-              <span className="metric-detail">
-                {game.id === 'ets2' && activeVehicle.acquiredPayrollMonth
-                  ? `Mês operacional ${activeVehicle.acquiredPayrollMonth}`
-                  : 'Progressão operacional'}
-              </span>
-            </article>
-          </section>
-
-          {carrier && (
-            <section className="panel finance-card">
-              <div className="section-heading compact-heading">
-                <span className="eyebrow">Contrato de agregado</span>
-                <h2>{carrier.carrierName}</h2>
-                <p>
-                  Jurisdição do contrato: {jurisdictionName(game, carrier.jurisdictionCountryCode, carrier.jurisdictionStateCode)}.
-                  {' '}Essa jurisdição fica associada à política de remuneração dos fretes da Fase 2.
-                </p>
-              </div>
-              <div className="breakdown-list">
-                <div><span>Vínculo</span><strong>{carrier.affiliationOrigin === 'CURRENT_COMPANY' ? 'Mesma transportadora' : 'Nova transportadora'}</strong></div>
-                <div><span>Início</span><strong>Semana {carrier.startedOperationalWeek} · {DAY_OPTIONS.find(([code]) => code === carrier.startedEffectiveDay)?.[1] || carrier.startedEffectiveDay}</strong></div>
-                <div><span>Regra de remuneração</span><strong>{carrier.compensationRuleKey}</strong></div>
-                <div><span>Status da política</span><strong>Jurisdição definida</strong></div>
-              </div>
-              <div className="notice-box">
-                <strong>Valor por frete</strong>
-                <span>A jurisdição já está congelada no contrato. A tarifa comercial por milha/km ou percentual do frete será calculada pela política de contratos da Fase 2, sem tratar uma tarifa comercial como se fosse valor legal obrigatório.</span>
-              </div>
-            </section>
-          )}
-
-          <section className="panel finance-card">
-            <div className="section-heading compact-heading">
-              <span className="eyebrow">Seu caminhão</span>
-              <h2>{activeVehicle.make} {activeVehicle.model}</h2>
-              <p>O Truck Life registra propriedade, forma de aquisição e vínculo com o financiamento quando houver. A quilometragem oficial da carreira continua independente do odômetro bruto do caminhão.</p>
-            </div>
-            {activeVehicle.financingContractId && (
-              <div className="notice-box">
-                <strong>Financiamento vinculado</strong>
-                <span>As parcelas continuam sendo administradas em Empréstimos e Financiamentos e estão associadas a este caminhão.</span>
-              </div>
-            )}
-          </section>
-
-          <section className="panel">
-            <div className="section-heading compact-heading">
-              <span className="eyebrow">Próximas evoluções da Fase 2</span>
-              <h2>Operação como agregado</h2>
-              <p>O primeiro vínculo agregado já fica registrado. Mercado de propostas, combustível, manutenção, seguro e cálculo efetivo da receita por viagem continuam em fatias próprias do Discovery.</p>
-            </div>
-          </section>
-        </>
-      )}
-
-      {status === 'ready' && transition?.status === 'PENDING' && (
-        <div className="react-confirm-backdrop phase2-transition-backdrop">
-          <section
-            className="react-confirm-modal react-confirm-success phase2-transition-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="phase2-transition-title"
-          >
-            <div className="phase2-transition-heading">
-              <div className="react-confirm-icon" aria-hidden="true">2</div>
-              <div className="react-confirm-copy">
-                <span className="eyebrow">Nova etapa da carreira</span>
-                <h2 id="phase2-transition-title">Você chegou à Fase 2</h2>
-                <p>Seu primeiro caminhão próprio foi adquirido. Antes de continuar, precisamos encerrar seu vínculo como funcionário e definir com qual transportadora você trabalhará como agregado.</p>
-              </div>
-            </div>
-
-            <div className="phase2-transition-settlement">
-              <div className="section-heading compact-heading">
-                <span className="eyebrow">Encerramento da Fase 1</span>
-                <h3>Rescisão com {transition.previousCompanyName}</h3>
-              </div>
-              <div className="breakdown-list">
-                <div>
-                  <span>Jurisdição do vínculo</span>
-                  <strong>{jurisdictionName(game, transition.terminationCountryCode, transition.terminationStateCode)}</strong>
-                </div>
-                <div>
-                  <span>Acerto legal da transição</span>
-                  <strong>{money(transition.statutorySettlementAmount, transition.displayCurrency)}</strong>
-                </div>
-                <div>
-                  <span>Semana operacional</span>
-                  <strong>{transition.terminationOperationalWeek}</strong>
-                </div>
-              </div>
-              <div className="notice-box">
-                <strong>Regra aplicada</strong>
-                <span>{transition.policySummary}</span>
-                <span>Holerites e salários normais permanecem separados deste acerto para não serem pagos duas vezes.</span>
-                {transition.policySource && (
-                  <a href={transition.policySource} target="_blank" rel="noreferrer">Ver fonte da regra</a>
-                )}
-              </div>
-            </div>
-
-            <form className="phase2-transition-form" onSubmit={completeTransition}>
-              <div className="section-heading compact-heading">
-                <span className="eyebrow">Seu primeiro vínculo como agregado</span>
-                <h3>Escolha a transportadora</h3>
-              </div>
-
-              <div className="inline-form-grid">
-                <div>
-                  <label>Como deseja continuar?</label>
-                  <select
-                    value={affiliation}
-                    onChange={(event) => {
-                      setAffiliation(event.target.value)
-                      setCarrierName('')
-                      setCarrierLocation('')
-                      setTransitionError(null)
-                    }}
-                    disabled={submitting}
-                  >
-                    <option value="CURRENT_COMPANY">Continuar agregado à empresa atual</option>
-                    <option value="OTHER_COMPANY">Ficar agregado a outra empresa</option>
-                  </select>
-                </div>
-
-                {affiliation === 'CURRENT_COMPANY' ? (
-                  <div>
-                    <label>Transportadora</label>
-                    <input value={transition.previousCompanyName} readOnly aria-readonly="true" />
-                    <small>
-                      Jurisdição: {jurisdictionName(
-                        game,
-                        game.id === 'ets2' ? career.countryCode : 'US',
-                        game.id === 'ats' ? career.stateCode : null,
-                      )}
-                    </small>
-                  </div>
-                ) : (
-                  <>
-                    <div>
-                      <label>Nome da nova transportadora</label>
-                      <input
-                        value={carrierName}
-                        onChange={(event) => setCarrierName(event.target.value)}
-                        maxLength={160}
-                        placeholder={game.companyPlaceholder || 'Nome da transportadora'}
-                        disabled={submitting}
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label>{game.id === 'ets2' ? 'País da transportadora' : 'Estado da transportadora'}</label>
-                      <select
-                        value={carrierLocation}
-                        onChange={(event) => setCarrierLocation(event.target.value)}
-                        disabled={submitting}
-                        required
-                      >
-                        <option value="">Selecione o {game.id === 'ets2' ? 'país' : 'estado'}</option>
-                        {locationOptions.map((location) => (
-                          <option value={location.code} key={location.code}>
-                            {game.id === 'ets2' && location.flag ? `${location.flag} ` : ''}{location.name}
-                          </option>
-                        ))}
-                      </select>
-                      <small>Essa jurisdição será usada como referência do contrato e da futura regra de pagamento por frete.</small>
-                    </div>
-                  </>
-                )}
-
-                <div>
-                  <label>Dia efetivo da transição</label>
-                  <select
-                    value={effectiveDay}
-                    onChange={(event) => setEffectiveDay(event.target.value)}
-                    disabled={submitting}
-                    required
-                  >
-                    <option value="">Selecione o dia</option>
-                    {DAY_OPTIONS.map(([code, label]) => (
-                      <option value={code} key={code}>{label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {transitionError && <div className="inline-error" role="alert">{transitionError}</div>}
-
-              <div className="react-confirm-actions phase2-transition-actions">
-                <button className="button success react-confirm-confirm" type="submit" disabled={submitting}>
-                  {submitting ? 'Concluindo transição…' : 'Continuar para a Fase 2'}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
+      <section className="panel">
+        <header className="panel-heading"><h2>Seu caminhão</h2></header>
+        <dl className="lines">
+          <div><dt>Modelo</dt><dd>{[vehicle.make, vehicle.model, vehicle.modelYear].filter(Boolean).join(' ')}</dd></div>
+          <div><dt>Compra</dt><dd>{formatCurrency(vehicle.purchasePrice, vehicle.displayCurrency)}<small>{vehicle.acquisitionType === 'FINANCED' ? 'Financiado' : 'À vista'}, semana {vehicle.acquiredOperationalWeek}</small></dd></div>
+          <div><dt>Odômetro na compra</dt><dd>{Number(vehicle.initialOdometer || 0).toLocaleString('pt-BR')} {game.distanceUnit}</dd></div>
+        </dl>
+      </section>
     </main>
   )
 }

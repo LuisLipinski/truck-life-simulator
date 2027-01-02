@@ -309,27 +309,37 @@ function allocateBreakAcrossSegments(segments, breakMinutes) {
   return allocations
 }
 
+// As viagens guardam só o dia da semana, então a mesma segunda-feira se repete em todas as semanas do mês.
+function tripWeekNumber(trip) {
+  return Math.max(1, Number(trip?.week || 1))
+}
+
 export function routeOverrunSummary(trips, dailyWorkMinutes = LEVEL1_DAILY_WORK_MINUTES, rate = LEVEL1_ROUTE_OVERRUN_RATE, gameOrId = 'ats') {
   const totalsByDay = new Map()
 
   for (const trip of trips || []) {
     const segments = tripTimeSegments(trip)
     const breakAllocations = allocateBreakAcrossSegments(segments, tripBreakMinutes(trip, gameOrId))
+    const week = tripWeekNumber(trip)
     segments.forEach((segment, index) => {
-      const totals = totalsByDay.get(segment.date) || { elapsedMinutes: 0, breakMinutes: 0 }
+      const key = `${week}|${segment.date}`
+      const totals = totalsByDay.get(key) || { week, date: segment.date, elapsedMinutes: 0, breakMinutes: 0 }
       totals.elapsedMinutes += segment.minutes
       totals.breakMinutes += breakAllocations[index]
-      totalsByDay.set(segment.date, totals)
+      totalsByDay.set(key, totals)
     })
   }
 
-  const days = [...totalsByDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, totals]) => {
+  const sortedDays = [...totalsByDay.values()].sort((a, b) => a.week - b.week || a.date.localeCompare(b.date))
+  const days = sortedDays.map((totals) => {
+    const { date, week } = totals
     const elapsedMinutes = totals.elapsedMinutes
     const breakMinutes = Math.min(elapsedMinutes, totals.breakMinutes)
     const minutes = Math.max(0, elapsedMinutes - breakMinutes)
     const overrunMinutes = Math.max(0, minutes - dailyWorkMinutes)
     return {
       date,
+      week,
       elapsedMinutes,
       elapsedHours: elapsedMinutes / 60,
       breakMinutes,
@@ -363,6 +373,7 @@ export function routeOverrunSummary(trips, dailyWorkMinutes = LEVEL1_DAILY_WORK_
 
 export function perDiemDaysForTrips(trips) {
   const valid = new Set()
+  const dates = new Set()
   for (const trip of trips) {
     if (!trip.departureAt || !trip.arrivalAt) continue
     const start = new Date(trip.departureAt)
@@ -372,10 +383,12 @@ export function perDiemDaysForTrips(trips) {
     const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate())
     if (endDay <= startDay) continue
     for (let day = new Date(startDay); day <= endDay; day.setDate(day.getDate() + 1)) {
-      valid.add(`${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`)
+      const date = localDayKey(day)
+      valid.add(`${tripWeekNumber(trip)}|${date}`)
+      dates.add(date)
     }
   }
-  return { days: valid.size, dates: [...valid].sort() }
+  return { days: valid.size, dates: [...dates].sort() }
 }
 
 export function monthlyExpenseTotal(state) {

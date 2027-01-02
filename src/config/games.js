@@ -61,7 +61,7 @@ export const GAMES = {
     description: 'Carreira nos Estados Unidos, começando como motorista empregado.', cities: ATS_CITIES,
     routes: { careers: '/ats', new: '/new', phases: '/phases', phase1: '/phase1', phase2: '/phase2' },
     storagePrefix: 'ats', backupMarker: 'ATS_CAREER_BACKUP', backupStem: 'ats', sheetName: 'Carreira ATS',
-    currency: 'USD', baseCurrency: 'USD', locale: 'en-US', currencyLabel: 'US$', distanceUnit: 'mi', distanceName: 'milhas', distanceField: 'miles',
+    currency: 'USD', baseCurrency: 'USD', locale: 'en-US', currencyLabel: 'US$', distanceUnit: 'mi', distanceName: 'milhas', distanceField: 'miles', maxAverageSpeed: 100,
     stateOptions: ATS_STATE_OPTIONS, currencyOptions: ATS_CURRENCY_OPTIONS,
     arrivalLabel: 'Dinheiro ao chegar aos EUA', cityPlaceholder: 'Los Angeles, CA', companyPlaceholder: 'Pacific Horizon Logistics',
     bioPlaceholder: 'Brasileiro que imigrou legalmente para os EUA e começou como motorista empregado.',
@@ -92,7 +92,7 @@ export const GAMES = {
     description: 'Carreira europeia em quilômetros, país-sede e regras financeiras nacionais.', cities: ETS2_CITIES,
     routes: { careers: '/ets2', new: '/ets2/new', phases: '/ets2/phases', phase1: '/ets2/phase1', phase2: '/ets2/phase2' },
     storagePrefix: 'ets2', backupMarker: 'ETS2_CAREER_BACKUP', backupStem: 'ets2', sheetName: 'Carreira ETS2',
-    currency: 'EUR', locale: 'de-DE', currencyLabel: '€', distanceUnit: 'km', distanceName: 'quilômetros', distanceField: 'distance',
+    currency: 'EUR', locale: 'de-DE', currencyLabel: '€', distanceUnit: 'km', distanceName: 'quilômetros', distanceField: 'distance', maxAverageSpeed: 160,
     countryOptions: ETS2_COUNTRY_OPTIONS, currencyOptions: ETS2_CURRENCY_OPTIONS, payrollPeriod: 'monthly', payrollPeriodLabel: 'mensal', payrollBenefits: 0, minWeeksPerPayroll: 4, maxWeeksPerPayroll: 5,
     arrivalLabel: 'Dinheiro disponível ao iniciar no país', cityPlaceholder: 'Selecione primeiro o país-sede', companyPlaceholder: 'Euro Horizon Logistics',
     bioPlaceholder: 'Motorista que iniciou uma nova carreira internacional na Europa.',
@@ -190,6 +190,7 @@ export function getGame(
     return {
       ...game,
       ...state,
+      name: game.name,
       ...cityMarketFields(cityMarket),
       stateOptions: ATS_STATE_OPTIONS,
       currencyOptions: ATS_CURRENCY_OPTIONS,
@@ -241,6 +242,7 @@ export function getGame(
   return {
     ...game,
     ...country,
+    name: game.name,
     ...cityMarketFields(cityMarket),
     currencyOptions: ETS2_CURRENCY_OPTIONS,
     currency: selectedCurrency.code,
@@ -297,14 +299,16 @@ export function gameIdFromBackupMarker(marker) {
   return Object.values(GAMES).find((game) => game.backupMarker === marker)?.id || null
 }
 
+// A interface é em português: valores e distâncias seguem um só formato, qualquer que seja a moeda da carreira.
+export const DISPLAY_LOCALE = 'pt-BR'
+
 export function formatMoney(value, gameOrId = 'ats') {
   const game = typeof gameOrId === 'string' ? getGame(gameOrId) : gameOrId
-  return Number(value || 0).toLocaleString(game.locale, { style: 'currency', currency: game.currency })
+  return Number(value || 0).toLocaleString(DISPLAY_LOCALE, { style: 'currency', currency: game.currency })
 }
 
-export function formatNumber(value, gameOrId = 'ats') {
-  const game = typeof gameOrId === 'string' ? getGame(gameOrId) : gameOrId
-  return Number(value || 0).toLocaleString(game.locale)
+export function formatNumber(value) {
+  return Number(value || 0).toLocaleString(DISPLAY_LOCALE)
 }
 
 export function formatDistance(value, gameOrId = 'ats', includeName = false) {
