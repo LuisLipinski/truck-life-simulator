@@ -242,6 +242,14 @@ describe('ServerPayslipTab confirmation safety', () => {
     expect(text()).toContain('200 mi pagos')
   })
 
+  it('does not show overtime for long days paid by distance', async () => {
+    mocks.listPayslips.mockResolvedValue([payslip({ level: 2, overrunMinutes: 60, lines: [{ code: 'MILEAGE_NORMAL', label: 'Normal', type: 'EARNING', amount: 315, quantity: 500, rate: 0.63 }] })])
+    await render()
+
+    expect(text()).toContain('Semana 4')
+    expect(text()).not.toContain('Route Overrun a US$')
+  })
+
   it('does not call a regular Level 1 salary a promotion', async () => {
     mocks.getPreview.mockResolvedValue(preview({ lines: [{ code: 'BASE_SALARY', label: 'Weekly salary', type: 'EARNING', amount: 850, quantity: null, rate: null }] }))
     await render()

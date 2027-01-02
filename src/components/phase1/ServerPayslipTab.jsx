@@ -62,7 +62,8 @@ function toPayslip(source, game) {
   return {
     gross: Number(source.grossAmount || 0),
     promotionSalary: salary?.quantity == null ? 0 : Number(salary.amount || 0),
-    overtime: { minutes: Number(source.overrunMinutes ?? Number(overtime?.quantity || 0) * 60), rate: overtime?.rate, amount: Number(overtime?.amount || 0) },
+    // Quem recebe por distância também tem dias longos, mas só o Nível 1 recebe hora extra por eles.
+    overtime: overtime ? { minutes: Number(source.overrunMinutes ?? Number(overtime.quantity || 0) * 60), rate: overtime.rate, amount: Number(overtime.amount || 0) } : null,
     taxes: taxes.length > 0 ? taxes : [{ label: 'Impostos', amount: Number(source.taxAmount || 0) }],
     benefits: Number(source.benefitsAmount || 0),
     net: Number(source.netSalaryAmount || 0),
