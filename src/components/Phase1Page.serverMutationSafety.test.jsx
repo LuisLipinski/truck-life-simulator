@@ -82,6 +82,7 @@ vi.mock('../lib/tripApi.js', () => ({
 vi.mock('../lib/payrollApi.js', () => ({
   payrollApi: {
     listPayslips: mocks.listPayslips,
+    getEmploymentSettlement: () => Promise.reject(new Error('offline')),
   },
 }))
 

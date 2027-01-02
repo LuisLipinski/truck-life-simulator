@@ -125,7 +125,7 @@ export default function OverviewTab({ career, state, phase1Ended, onOpenTab, onE
         <header className="panel-heading"><h2>Perfil</h2></header>
         <dl>
           <ProfileRow label="Motorista" editLabel="Editar nome do motorista" onEdit={() => onEdit('driver')}>{career.driverName}</ProfileRow>
-          <ProfileRow label="Empresa" editLabel="Editar empresa" onEdit={() => onEdit('employer')}>{career.company || 'Não informada'}</ProfileRow>
+          <ProfileRow label="Empresa" editLabel="Editar empresa" onEdit={phase1Ended ? null : () => onEdit('employer')}>{career.company || 'Não informada'}</ProfileRow>
           <ProfileRow label="Base" editLabel="Editar base" onEdit={() => onEdit('base')}>{career.city || 'Não informada'}<small>{game.cityMarketLabel}</small></ProfileRow>
           <ProfileRow label={game.id === 'ets2' ? 'País-sede' : 'Estado-sede'}>{game.id === 'ets2' ? `${game.countryFlag} ${game.countryName}` : `${game.stateName} (${game.stateCode})`}<small>Define impostos e salário de referência</small></ProfileRow>
           <ProfileRow label="Moeda">{game.currency}{game.currency !== game.baseCurrency && <small>Regras calculadas em {game.baseCurrency}</small>}</ProfileRow>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { formatDistance } from '../config/games.js'
+import { formatDistance, formatMoney } from '../config/games.js'
 import { ApiProblemError } from '../lib/authApi.js'
 import { careerApi } from '../lib/careerApi.js'
 import {
@@ -15,6 +15,7 @@ import {
   setServerCareerTrips,
   serverTripToPhase1Trip,
 } from '../lib/careerServerState.js'
+import { belongsToCurrentEmployment } from '../lib/employmentExit.js'
 import { isTripWeekLocked, loadPhase1State, savePhase1State, totalMiles, tripDistance } from '../lib/phase1.js'
 import { fetchServerGameplay } from '../lib/serverGameplay.js'
 import { CAREER_UPDATED_EVENT, getCareer, setActiveCareer, updateCareer } from '../lib/storage.js'
@@ -301,16 +302,29 @@ export default function Phase1Page({ careerId, onBack }) {
     toast.success(changes.driverName ? 'Nome do motorista atualizado.' : 'Biografia atualizada.')
   }
 
-  function changeEmployer({ company, effectiveDate }) {
+  function changeEmployer({ company, effectiveDate, settlement }) {
     const historicalState = preserveHistoricalCareerContext(state, career)
-    commit(historicalState)
+    const amount = Number(settlement?.amount || 0)
+    const balance = Number(state.balance || 0) + amount
+    commit({
+      ...historicalState,
+      balance,
+      // Cada holerite entra em uma única rescisão.
+      closedWeeks: historicalState.closedWeeks.map((period) => belongsToCurrentEmployment(period, career) ? { ...period, exitSettled: true } : period),
+      history: amount > 0
+        ? [...(state.history || []), { date: new Date().toLocaleString('pt-BR'), week: state.currentWeek, type: 'Rescisão', desc: `Rescisão da ${career.company || 'empresa anterior'}`, value: amount, amount, balance }]
+        : historicalState.history,
+    })
     const event = createCareerEvent({
       type: CAREER_EVENT_TYPES.EMPLOYER_CHANGED,
       effectiveDate,
-      changes: { company: { previous: career.company || '', next: company } },
+      changes: {
+        company: { previous: career.company || '', next: company },
+        ...(amount > 0 ? { settlement: { amount, currency: settlement.currency, items: settlement.items } } : {}),
+      },
     })
     updateCareer(career.id, { company, events: [...(career.events || []), event] }, game.id)
-    toast.success(`Empresa alterada para ${company}. Os registros anteriores foram preservados.`)
+    toast.success(`Agora você trabalha na ${company}.${amount > 0 ? ` A rescisão de ${formatMoney(amount, game)} caiu no saldo.` : ''}`)
   }
 
   function changeBase({ city, effectiveDate, profile }) {
@@ -407,6 +421,7 @@ export default function Phase1Page({ careerId, onBack }) {
           <button className="modal-close" type="button" aria-label="Fechar edição" onClick={() => setCareerEditorMode(null)}>×</button>
           <CareerManagementPanel
             career={career}
+            closedWeeks={state.closedWeeks}
             onUpdateProfile={updateProfile}
             onChangeEmployer={changeEmployer}
             onChangeBase={changeBase}

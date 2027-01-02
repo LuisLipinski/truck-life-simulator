@@ -44,6 +44,10 @@ export const payrollApi = {
     careerResourcePath(careerId, 'payslips', gameId, '/preview'),
     { auth: true, signal: options.signal },
   ),
+  getEmploymentSettlement: (gameId, careerId, options = {}) => apiRequest(
+    careerResourcePath(careerId, 'employment-settlement', gameId),
+    { auth: true, signal: options.signal },
+  ),
   getPayslip: (gameId, careerId, payslipId, options = {}) => apiRequest(
     careerResourcePath(
       careerId,

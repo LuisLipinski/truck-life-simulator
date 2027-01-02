@@ -7,6 +7,7 @@ import { CAREER_UPDATED_EVENT } from '../lib/storage.js'
 import { WEEKDAY_OPTIONS, weekdayLabel } from '../lib/tripWeek.js'
 import { vehicleApi } from '../lib/vehicleApi.js'
 import { useGame } from './GameContext.jsx'
+import SettlementItems from './SettlementItems.jsx'
 import { useToast } from './ToastProvider.jsx'
 import AppLink from './ui/AppLink.jsx'
 import { Field } from './ui/Field.jsx'
@@ -14,19 +15,6 @@ import LoadState from './ui/LoadState.jsx'
 
 function operationId() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`
-}
-
-const SETTLEMENT_LABELS = {
-  UNUSED_LEAVE: 'Férias não tiradas',
-  EXTRA_MONTHLY_PAY: '13º e 14º proporcionais',
-  HOLIDAY_ALLOWANCE: 'Adicional de férias',
-  SEVERANCE_FUND: 'Fundo de rescisão (TFR)',
-}
-
-// A Itália tem só o 13º; os outros países com salário extra têm os dois.
-function settlementLabel(code, countryCode) {
-  if (code === 'EXTRA_MONTHLY_PAY' && countryCode === 'IT') return '13º proporcional'
-  return SETTLEMENT_LABELS[code] || 'Outros valores'
 }
 
 const locationsOf = (game) => (game.id === 'ets2' ? game.countryOptions : game.stateOptions) || []
@@ -45,8 +33,6 @@ function TransitionForm({ career, transition, onCompleted }) {
   const [form, setForm] = useState({ affiliation: 'CURRENT_COMPANY', carrierName: '', carrierLocation: '', effectiveDay: '' })
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
-  const settlementItems = Array.isArray(transition.settlementItems) ? transition.settlementItems : []
-  const money = (value) => formatCurrency(value, transition.displayCurrency)
   const otherCompany = form.affiliation === 'OTHER_COMPANY'
   const set = (key) => (event) => { setForm((current) => ({ ...current, [key]: event.target.value })); setError(null) }
 
@@ -80,10 +66,8 @@ function TransitionForm({ career, transition, onCompleted }) {
         <p>Você comprou o caminhão e deixa de ser funcionário da {transition.previousCompanyName}. Agora escolha a transportadora em que vai trabalhar como agregado.</p>
       </header>
       <dl className="lines">
-        {settlementItems.map((item) => (
-          <div key={item.code}><dt>{settlementLabel(item.code, transition.terminationCountryCode)}{Number(item.grossAmount) > Number(item.amount) && <small>{money(item.grossAmount)} menos impostos</small>}</dt><dd>{money(item.amount)}</dd></div>
-        ))}
-        <div className="total"><dt>Rescisão da {transition.previousCompanyName}<small>{locationName(game, transition.terminationCountryCode, transition.terminationStateCode)}, semana {transition.terminationOperationalWeek}</small></dt><dd>{money(transition.statutorySettlementAmount)}</dd></div>
+        <SettlementItems items={transition.settlementItems} currency={transition.displayCurrency} countryCode={transition.terminationCountryCode} />
+        <div className="total"><dt>Rescisão da {transition.previousCompanyName}<small>{locationName(game, transition.terminationCountryCode, transition.terminationStateCode)}, semana {transition.terminationOperationalWeek}</small></dt><dd>{formatCurrency(transition.statutorySettlementAmount, transition.displayCurrency)}</dd></div>
       </dl>
       <p className="form-hint">{transition.policySummary} A conta usa os salários já pagos: se ainda falta o último, <AppLink to={`${game.routes.phase1}?career=${encodeURIComponent(career.id)}&tab=payslip`}>gere o holerite</AppLink> antes de continuar.{transition.policySource && <> <a href={transition.policySource} target="_blank" rel="noreferrer">Ver a regra</a></>}</p>
 

@@ -28,6 +28,9 @@ describe('career events', () => {
     expect(event.changes).not.toHaveProperty('bio')
     expect(careerEventDescription(event)).toContain('Old Driver')
     expect(careerEventDescription(event)).toContain('New Driver')
+    const change = { type: 'EMPLOYER_CHANGED', changes: { company: { previous: 'Old Haul', next: 'New Haul' } } }
+    expect(careerEventDescription(change)).toBe('“Old Haul” → “New Haul”')
+    expect(careerEventDescription({ ...change, changes: { ...change.changes, settlement: { amount: 37.5, currency: 'USD' } } }).replace(/\u00a0/g, ' ')).toBe('“Old Haul” → “New Haul”, com US$ 37,50 de rescisão')
   })
 
   it('backfills missing historical context without replacing existing snapshots', () => {

@@ -3,12 +3,16 @@ import { describeMarketFactor } from '../../config/cityMarkets.js'
 import { formatMoney, getGame } from '../../config/games.js'
 import { ApiProblemError } from '../../lib/authApi.js'
 import { careerApi } from '../../lib/careerApi.js'
+import { quoteEmploymentExit } from '../../lib/employmentExit.js'
+import { formatCurrency } from '../../lib/money.js'
+import { payrollApi } from '../../lib/payrollApi.js'
 import { setServerCareerEvents, setServerCareerSnapshot } from '../../lib/careerServerState.js'
 import { CAREER_UPDATED_EVENT } from '../../lib/storage.js'
 import { WEEKDAY_OPTIONS, weekdayLabel } from '../../lib/tripWeek.js'
 import CityAutocomplete from '../CityAutocomplete.jsx'
 import { useConfirm } from '../ConfirmProvider.jsx'
 import { useGame } from '../GameContext.jsx'
+import SettlementItems from '../SettlementItems.jsx'
 import { useToast } from '../ToastProvider.jsx'
 import { Field } from '../ui/Field.jsx'
 
@@ -16,7 +20,20 @@ const DEFAULT_EFFECTIVE_DAY = WEEKDAY_OPTIONS[0].value
 
 const WEEKDAYS = WEEKDAY_OPTIONS.map((day) => <option key={day.value} value={day.value}>{day.label}</option>)
 
-export default function CareerManagementPanel({ career, onUpdateProfile, onChangeEmployer, onChangeBase, initialMode = 'driver', lockedMode = false }) {
+// Mostra, antes da troca, o que a empresa atual paga a quem pede demissão.
+function ExitSettlement({ quote, countryCode }) {
+  return (
+    <div className="exit-settlement">
+      <dl className="lines">
+        <SettlementItems items={quote.items} currency={quote.currency} countryCode={countryCode} />
+        <div className="total"><dt>Rescisão da {quote.companyName || 'empresa atual'}</dt><dd>{formatCurrency(quote.amount, quote.currency)}</dd></div>
+      </dl>
+      <p className="form-hint">{quote.policySummary} A conta usa os holerites já gerados desde que você entrou na empresa.{quote.policySource && <> <a href={quote.policySource} target="_blank" rel="noreferrer">Ver a regra</a></>}</p>
+    </div>
+  )
+}
+
+export default function CareerManagementPanel({ career, closedWeeks, onUpdateProfile, onChangeEmployer, onChangeBase, initialMode = 'driver', lockedMode = false }) {
   const game = useGame()
   const confirm = useConfirm()
   const toast = useToast()
@@ -31,6 +48,7 @@ export default function CareerManagementPanel({ career, onUpdateProfile, onChang
   const [baseCity, setBaseCity] = useState(career.city || '')
   const [baseEffectiveDay, setBaseEffectiveDay] = useState(DEFAULT_EFFECTIVE_DAY)
   const [saving, setSaving] = useState(false)
+  const [serverQuote, setServerQuote] = useState(null)
 
   useEffect(() => {
     setMode(initialMode)
@@ -42,6 +60,20 @@ export default function CareerManagementPanel({ career, onUpdateProfile, onChang
     setBaseLocationCode(game.id === 'ets2' ? career.countryCode : career.stateCode)
     setBaseCity(career.city || '')
   }, [career, game.id])
+
+  useEffect(() => {
+    if (mode !== 'employer' || !serverReady) return undefined
+    const controller = new AbortController()
+    payrollApi.getEmploymentSettlement(game.id, career.serverCareerId, { signal: controller.signal })
+      .then((quote) => { if (!controller.signal.aborted) setServerQuote(quote) })
+      .catch(() => { /* Sem a prévia, a troca continua possível; quem calcula e paga é o servidor. */ })
+    return () => controller.abort()
+  }, [career.company, career.serverCareerId, career.serverVersion, game.id, mode, serverReady])
+
+  const exitQuote = useMemo(
+    () => career.serverBacked ? serverQuote : quoteEmploymentExit(game, career, closedWeeks),
+    [career, closedWeeks, game, serverQuote],
+  )
 
   const baseGame = useMemo(
     () => baseLocationCode
@@ -151,15 +183,16 @@ export default function CareerManagementPanel({ career, onUpdateProfile, onChang
       return
     }
     const effectiveDayLabel = weekdayLabel(companyEffectiveDay)
+    const settlement = Number(exitQuote?.amount || 0) > 0 ? formatCurrency(exitQuote.amount, exitQuote.currency) : ''
     const confirmed = await confirm({
       title: 'Confirmar troca de empresa?',
-      message: `A partir de ${effectiveDayLabel}, você trabalha na ${nextCompany}. Viagens e holerites antigos continuam com ${career.company || 'a empresa anterior'}.`,
+      message: `A partir de ${effectiveDayLabel}, você trabalha na ${nextCompany}. Viagens e holerites antigos continuam com ${career.company || 'a empresa anterior'}${settlement ? `, que paga ${settlement} de rescisão` : ''}.`,
       confirmLabel: 'Trocar empresa',
       tone: 'warning',
     })
     if (!confirmed) return
     if (!career.serverBacked) {
-      onChangeEmployer({ company: nextCompany, effectiveDate: companyEffectiveDay })
+      onChangeEmployer({ company: nextCompany, effectiveDate: companyEffectiveDay, settlement: exitQuote })
       setCompany('')
       setCompanyEffectiveDay(DEFAULT_EFFECTIVE_DAY)
       return
@@ -176,7 +209,7 @@ export default function CareerManagementPanel({ career, onUpdateProfile, onChang
       await refreshServerCareer(response)
       setCompany('')
       setCompanyEffectiveDay(DEFAULT_EFFECTIVE_DAY)
-      toast.success(`Agora você trabalha na ${nextCompany}.`)
+      toast.success(`Agora você trabalha na ${nextCompany}.${settlement ? ` A rescisão de ${settlement} caiu no saldo.` : ''}`)
     } catch (error) {
       await handleServerError(error)
     } finally {
@@ -279,6 +312,7 @@ export default function CareerManagementPanel({ career, onUpdateProfile, onChang
           <Field label="Quando a troca passa a valer?" hint={`O ${game.shortName} não tem calendário, então vale o dia da semana.`}>
             <select id="career-company-day" value={companyEffectiveDay} onChange={(event) => setCompanyEffectiveDay(event.target.value)} required>{WEEKDAYS}</select>
           </Field>
+          {exitQuote && <ExitSettlement quote={exitQuote} countryCode={career.countryCode} />}
           <button className="button primary" type="submit" disabled={blocked}>{saving ? 'Salvando…' : 'Trocar empresa'}</button>
         </form>
       )}

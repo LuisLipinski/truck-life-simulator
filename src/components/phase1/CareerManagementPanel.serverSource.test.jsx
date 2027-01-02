@@ -4,6 +4,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { careerApi } from '../../lib/careerApi.js'
+import { payrollApi } from '../../lib/payrollApi.js'
 import CareerManagementPanel from './CareerManagementPanel.jsx'
 import { ConfirmProvider } from '../ConfirmProvider.jsx'
 import { GameProvider } from '../GameContext.jsx'
@@ -149,6 +150,43 @@ describe('CareerManagementPanel server source', () => {
 
     expect(localUpdate).toHaveBeenCalledWith({ driverName: 'Local Driver', bio: '', effectiveDate: '' })
     expect(apiSpy).not.toHaveBeenCalled()
+  })
+
+  it('shows the settlement of the current company before the change and after it', async () => {
+    vi.spyOn(payrollApi, 'getEmploymentSettlement').mockResolvedValue({
+      companyName: 'Old Logistics',
+      amount: 37.5,
+      currency: 'USD',
+      items: [{ code: 'UNUSED_LEAVE', grossAmount: 50, amount: 37.5 }],
+      policySource: 'https://example.test/rule',
+      policySummary: 'Este estado trata as férias acumuladas como salário.',
+    })
+    vi.spyOn(careerApi, 'changeEmployer').mockResolvedValue({ id: 'server-1', driverName: 'Driver', companyName: 'New Haul', version: 5 })
+    vi.spyOn(careerApi, 'events').mockResolvedValue([])
+    await act(async () => { render(serverCareer(), {}, { initialMode: 'employer' }) })
+
+    const text = () => document.body.textContent.replace(/\u00a0/g, ' ')
+    expect(text()).toContain('Férias não tiradasUS$ 50,00 menos impostosUS$ 37,50')
+    expect(text()).toContain('Rescisão da Old LogisticsUS$ 37,50')
+
+    await act(async () => { setControlledValue(container.querySelector('#career-new-company'), 'New Haul') })
+    await act(async () => { container.querySelector('#career-employer-editor').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    expect(document.querySelector('[role="alertdialog"]').textContent.replace(/\u00a0/g, ' ')).toContain('Old Logistics, que paga US$ 37,50 de rescisão.')
+    await act(async () => {
+      document.querySelector('.react-confirm-confirm').click()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(careerApi.changeEmployer).toHaveBeenCalledWith('ats', 'server-1', expect.objectContaining({ version: 4, companyName: 'New Haul' }))
+    expect(text()).toContain('Agora você trabalha na New Haul. A rescisão de US$ 37,50 caiu no saldo.')
+  })
+
+  it('still lets the driver change company when the settlement does not load', async () => {
+    vi.spyOn(payrollApi, 'getEmploymentSettlement').mockRejectedValue(new Error('offline'))
+    await act(async () => { render(serverCareer(), {}, { initialMode: 'employer' }) })
+
+    expect(container.querySelector('.exit-settlement')).toBeNull()
+    expect(container.querySelector('#career-employer-editor button[type="submit"]').disabled).toBe(false)
   })
 
   it('blocks writes while an associated server career has not finished loading', () => {
