@@ -1,3 +1,4 @@
+import { isDelivery } from '../config/courier.js'
 import * as XLSX from 'xlsx'
 import { activeCareerStorageKey, loadCareers, saveCareers } from './storage.js'
 import { loadPhase1State, normalizeTrip, phase1StorageKey, tripDistance } from './phase1.js'
@@ -130,7 +131,7 @@ export function downloadExcelTemplate(format = 'xlsx', gameId = 'ats') {
 }
 
 // Um arquivo exportado vira uma carreira independente: não leva o vínculo com o servidor.
-const SERVER_CAREER_FIELDS = ['serverBacked', 'serverOnly', 'serverCareerId', 'serverVersion', 'serverSyncStatus', 'serverTripsStatus']
+const SERVER_CAREER_FIELDS = ['serverBacked', 'serverOnly', 'serverCareerId', 'serverVersion', 'serverSyncStatus', 'serverTripsStatus', 'startingPhase', 'cdlSponsorshipDebt']
 
 function withoutServerLink(career) {
   return Object.fromEntries(Object.entries(career).filter(([key]) => !SERVER_CAREER_FIELDS.includes(key)))
@@ -138,7 +139,8 @@ function withoutServerLink(career) {
 
 function withoutServerTrips(state) {
   if (!Array.isArray(state?.trips)) return state || {}
-  return { ...state, trips: state.trips.map(({ serverBacked, serverTripId, version, ...trip }) => trip) }
+  // As entregas da Fase 0 ficam de fora: a carreira importada já começa como caminhoneiro.
+  return { ...state, trips: state.trips.filter((trip) => !isDelivery(trip)).map(({ serverBacked, serverTripId, version, ...trip }) => trip) }
 }
 
 function careerTableRow(career, state, gameId = career?.gameId || 'ats') {

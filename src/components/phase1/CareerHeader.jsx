@@ -33,6 +33,24 @@ function CareerRoad({ level, distance, ended }) {
   )
 }
 
+// Na Fase 0 a estrada termina na CDL: o que falta é o dinheiro do curso.
+function CdlRoad({ balance }) {
+  const game = useGame()
+  const saved = Math.min(Math.max(0, Number(balance || 0)), game.cdlPrice)
+  const message = saved >= game.cdlPrice
+    ? `Seu saldo já paga o curso de CDL (${formatMoney(game.cdlPrice, game)})`
+    : `${formatMoney(saved, game)} de ${formatMoney(game.cdlPrice, game)} para o curso de CDL`
+  return (
+    <div className="career-road">
+      <div className="career-road-track" role="img" aria-label={message}>
+        <span className="career-road-done" style={{ width: `${saved / game.cdlPrice * 100}%` }} />
+        <span className={`career-road-sign${saved >= game.cdlPrice ? ' reached' : ''}`} style={{ left: '100%' }}>CDL</span>
+      </div>
+      <p>{message}</p>
+    </div>
+  )
+}
+
 export default function CareerHeader({ career, state, phase1Ended = false, onBack }) {
   const game = useGame()
   const monthly = game.payrollPeriod === 'monthly'
@@ -50,7 +68,7 @@ export default function CareerHeader({ career, state, phase1Ended = false, onBac
             <div><dt>Saldo</dt><dd className={Number(state.balance) < 0 ? 'negative' : undefined}>{formatMoney(state.balance, game)}</dd></div>
             <div><dt>{monthly ? `Mês ${state.currentPayrollMonth}, semana ${state.currentWeek}` : `Semana ${state.currentWeek}`}</dt><dd>{formatDistance(currentWeekMiles(state), game)}</dd></div>
           </dl>
-          <CareerRoad level={state.currentLevel} distance={totalMiles(state)} ended={phase1Ended} />
+          {game.courier ? <CdlRoad balance={state.balance} /> : <CareerRoad level={state.currentLevel} distance={totalMiles(state)} ended={phase1Ended} />}
         </div>
       </div>
     </header>

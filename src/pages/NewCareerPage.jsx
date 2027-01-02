@@ -6,11 +6,13 @@ import { useTutorial } from '../components/GuidedTutorial.jsx'
 import { useToast } from '../components/ToastProvider.jsx'
 import { useAuth } from '../components/auth/AuthProvider.jsx'
 import AppLink from '../components/ui/AppLink.jsx'
+import ChoiceField from '../components/ui/ChoiceField.jsx'
 import { CheckField, Field, Stat } from '../components/ui/Field.jsx'
 import MoneyInput from '../components/ui/MoneyInput.jsx'
 import { convertAtsCurrency } from '../config/atsCurrencies.js'
 import { convertEts2Currency, roundCurrency } from '../config/ets2Currencies.js'
 import { describeMarketFactor } from '../config/cityMarkets.js'
+import { COMPANY_CAR_OPTIONS, courierGame } from '../config/courier.js'
 import { formatMoney, getGame } from '../config/games.js'
 import { careerApi } from '../lib/careerApi.js'
 import { registerCreatedServerCareer } from '../lib/careerServerState.js'
@@ -39,11 +41,17 @@ export default function NewCareerPage() {
   const [edited, setEdited] = useState({})
   const [showTutorial, setShowTutorial] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [startAs, setStartAs] = useState('TRUCKER')
+  const [carMode, setCarMode] = useState('POOL')
   const adjustments = useRef(null)
+  // A Fase 0 vive no servidor: sem conta, só dá para começar como caminhoneiro.
+  const canStartAsCourier = game.id === 'ats' && (auth.isAuthenticated || auth.waitingForAccount)
+  const courier = canStartAsCourier && startAs === 'COURIER'
+  const gameFor = (startsAsCourier, ...args) => startsAsCourier ? courierGame(getGame(game.id, ...args)) : getGame(game.id, ...args)
 
   const selectedGame = useMemo(
-    () => locationCode ? getGame(game.id, locationCode, currencyCode, null, null, city) : game,
-    [city, currencyCode, game, locationCode],
+    () => locationCode ? gameFor(courier, locationCode, currencyCode, null, null, city) : courier ? courierGame(game) : game,
+    [city, courier, currencyCode, game, locationCode],
   )
   const locationKind = isEts2 ? 'país' : 'estado'
   const locationName = isEts2 ? selectedGame.countryName : selectedGame.stateName
@@ -76,6 +84,18 @@ export default function NewCareerPage() {
     setEdited((current) => ({ ...current, ...Object.fromEntries(keys.map((key) => [key, true])) }))
   }
 
+  function changeStart(nextStart) {
+    setStartAs(nextStart)
+    setDefaultTruckMake('')
+    setDefaultTruckModel('')
+    if (!locationCode) return
+    const nextGame = gameFor(nextStart === 'COURIER', locationCode, currencyCode, null, null, city)
+    setCosts((current) => Object.fromEntries(Object.entries(nextGame.setupCosts).map(([key, value]) => [
+      key,
+      edited[key] && current[key] != null ? current[key] : value,
+    ])))
+  }
+
   function changeLocation(nextLocationCode) {
     setLocationCode(nextLocationCode)
     setCity('')
@@ -86,7 +106,7 @@ export default function NewCareerPage() {
       setCosts({})
       return
     }
-    const locationGame = getGame(game.id, nextLocationCode)
+    const locationGame = gameFor(courier, nextLocationCode)
     setCurrencyCode(locationGame.baseCurrency)
     setArrivalBalance(locationGame.defaultArrivalBalance)
     setCosts({ ...locationGame.setupCosts })
@@ -109,7 +129,7 @@ export default function NewCareerPage() {
     if (!locationCode || !currencyCode) return
     const locationGame = getGame(game.id, locationCode, currencyCode)
     if (!locationGame.baseCities?.includes(String(nextCity || '').trim())) return
-    const cityGame = getGame(game.id, locationCode, currencyCode, null, null, nextCity)
+    const cityGame = gameFor(courier, locationCode, currencyCode, null, null, nextCity)
     if (!edited.arrivalBalance) setArrivalBalance(cityGame.defaultArrivalBalance)
     setCosts((current) => Object.fromEntries(Object.entries(cityGame.setupCosts).map(([key, value]) => [
       key,
@@ -118,7 +138,7 @@ export default function NewCareerPage() {
   }
 
   function openCareer(careerId) {
-    if (showTutorial) startTutorial(careerId, game.id)
+    if (showTutorial && !courier) startTutorial(careerId, game.id)
     else window.location.hash = `#${game.routes.phases}?career=${encodeURIComponent(careerId)}`
   }
 
@@ -144,6 +164,7 @@ export default function NewCareerPage() {
         cityMarketLabel: selectedGame.cityMarketLabel,
         cityCostFactor: selectedGame.cityCostFactor,
         citySalaryFactor: selectedGame.citySalaryFactor,
+        ...(courier ? { startingPhase: 0 } : {}),
       })
       const careerId = String(career.id)
       registerCreatedServerCareer(game.id, career)
@@ -186,6 +207,15 @@ export default function NewCareerPage() {
       toast.error('Não deu para falar com o servidor agora. Recarregue a página para criar a carreira na sua conta.')
       return
     }
+    const fixedCar = courier && carMode === 'FIXED'
+    if (fixedCar && (!defaultTruckMake.trim() || !defaultTruckModel.trim())) {
+      toast.error('Informe a marca e o modelo do carro cedido pela empresa.')
+      return
+    }
+    if (courier && !auth.isAuthenticated) {
+      toast.error('Para começar como entregador, entre na sua conta.')
+      return
+    }
     if (remaining < 0) {
       const confirmed = await confirm({
         title: 'Começar no vermelho?',
@@ -207,8 +237,8 @@ export default function NewCareerPage() {
       cityMarketLabel: selectedGame.cityMarketLabel,
       cityCostFactor: selectedGame.cityCostFactor,
       citySalaryFactor: selectedGame.citySalaryFactor,
-      defaultTruckMake: defaultTruckMake.trim(),
-      defaultTruckModel: defaultTruckModel.trim(),
+      defaultTruckMake: courier && !fixedCar ? '' : defaultTruckMake.trim(),
+      defaultTruckModel: courier && !fixedCar ? '' : defaultTruckModel.trim(),
       arrivalBalance: Number(arrivalBalance) || 0,
       setupCosts: Object.fromEntries(Object.entries(costs).map(([key, value]) => [key, Number(value) || 0])),
       setupCostsTotal: totalCosts,
@@ -239,6 +269,30 @@ export default function NewCareerPage() {
           <p>Diga quem é o motorista e onde ele mora. Salário, impostos e custo de vida vêm daí; as viagens vão para qualquer lugar do mapa, em {game.distanceName}.</p>
         </header>
 
+        {game.id === 'ats' && (
+          <ChoiceField
+            legend="Como você começa?"
+            name="startAs"
+            value={courier ? 'COURIER' : 'TRUCKER'}
+            onChange={changeStart}
+            options={[
+              { value: 'TRUCKER', label: 'Caminhoneiro', hint: 'Já chega com a CDL e começa na Fase 1.' },
+              { value: 'COURIER', label: 'Entregador', hint: canStartAsCourier ? 'Chega sem CDL, faz entregas de carro e junta para o curso. Pede uma DLC Road Trip.' : 'Chega sem CDL e faz entregas de carro. Para escolher, entre na sua conta.', disabled: !canStartAsCourier },
+            ]}
+          />
+        )}
+        {courier && (
+          <>
+            <ChoiceField legend="Com que carro você trabalha?" name="carMode" value={carMode} onChange={setCarMode} options={COMPANY_CAR_OPTIONS} />
+            {carMode === 'FIXED' && (
+              <div className="field-grid">
+                <Field label="Marca do carro"><input name="defaultTruckMake" value={defaultTruckMake} onChange={(event) => setDefaultTruckMake(event.target.value)} placeholder="Ex.: Ford" /></Field>
+                <Field label="Modelo do carro"><input name="defaultTruckModel" value={defaultTruckModel} onChange={(event) => setDefaultTruckModel(event.target.value)} placeholder="Ex.: Bronco" /></Field>
+              </div>
+            )}
+          </>
+        )}
+
         <div className="field-grid wide">
           <Field label="Nome do motorista">
             <input value={driverName} onChange={(event) => setDriverName(event.target.value)} placeholder="Ex.: Rafael Silva" autoComplete="off" required />
@@ -260,13 +314,13 @@ export default function NewCareerPage() {
         {financialProfileReady && (
           <div className="stat-row career-start-summary" aria-live="polite">
             <Stat label="Saldo inicial" value={money(remaining)} tone={remaining < 0 ? 'negative' : ''} detail={`${money(arrivalBalance)} menos ${money(totalCosts)} da mudança`} />
-            <Stat label={isEts2 ? 'Salário mensal' : 'Salário semanal'} value={money(selectedGame.level1Gross)} detail="Nível 1, antes dos descontos" />
-            <Stat label="Contas do mês" value={money(sumValues(selectedGame.expenses))} detail="Aluguel, mercado e outras" />
+            <Stat label={isEts2 ? 'Salário mensal' : 'Salário semanal'} value={money(selectedGame.level1Gross)} detail={courier ? 'Como entregador, antes dos descontos' : 'Nível 1, antes dos descontos'} />
+            <Stat label="Contas do mês" value={money(sumValues(selectedGame.expenses))} detail={courier ? 'Com quarto em casa dividida' : 'Aluguel, mercado e outras'} />
           </div>
         )}
 
         <details className="disclosure" ref={adjustments} onInvalidCapture={() => { if (adjustments.current) adjustments.current.open = true }}>
-          <summary>Ajustar valores e detalhes <small>moeda, caminhão, custos da mudança, biografia</small></summary>
+          <summary>Ajustar valores e detalhes <small>{courier ? 'moeda, custos da mudança, biografia' : 'moeda, caminhão, custos da mudança, biografia'}</small></summary>
           <div className="disclosure-body">
             <div data-tour="career-currency">
               <Field label="Moeda da carreira" hint={financialProfileReady && selectedGame.currency !== selectedGame.baseCurrency
@@ -279,14 +333,14 @@ export default function NewCareerPage() {
               </Field>
             </div>
 
-            <div className="field-grid">
+            {!courier && <div className="field-grid">
               <Field label="Marca do caminhão" hint="Já vem preenchida em cada viagem nova.">
                 <input name="defaultTruckMake" value={defaultTruckMake} onChange={(event) => setDefaultTruckMake(event.target.value)} placeholder="Ex.: Volvo, Scania, Kenworth" />
               </Field>
               <Field label="Modelo do caminhão">
                 <input name="defaultTruckModel" value={defaultTruckModel} onChange={(event) => setDefaultTruckModel(event.target.value)} placeholder="Ex.: VNL 860, S 770, T680" />
               </Field>
-            </div>
+            </div>}
 
             {financialProfileReady && (
               <fieldset className="setup-costs">
@@ -314,7 +368,7 @@ export default function NewCareerPage() {
           </div>
         </details>
 
-        <CheckField className="tutorial-opt-in" label="Mostrar um tour rápido depois de criar" hint="Sete telas, menos de dois minutos." checked={showTutorial} onChange={(event) => setShowTutorial(event.target.checked)} />
+        {!courier && <CheckField className="tutorial-opt-in" label="Mostrar um tour rápido depois de criar" hint="Sete telas, menos de dois minutos." checked={showTutorial} onChange={(event) => setShowTutorial(event.target.checked)} />}
         <button className="button primary submit-button" type="submit" disabled={submitting || connecting}>
           {submitting ? 'Criando carreira…' : connecting ? 'Conectando à sua conta…' : 'Criar carreira'}
         </button>

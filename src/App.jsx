@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isCourierCareer } from './config/courier.js'
 import { gameIdFromPath, getGame } from './config/games.js'
 import { CAREER_UPDATED_EVENT, getActiveCareerId, getCareer } from './lib/storage.js'
 import Phase1Page from './components/Phase1Page.jsx'
@@ -61,7 +62,7 @@ export default function App() {
   return page ? (
     <CareerSyncGate>
       <GameProvider
-        key={`${game.id}:${path}:${career?.countryCode || career?.stateCode || ''}:${career?.city || ''}:${career?.currency || ''}:${career?.exchangeRate || ''}`}
+        key={`${game.id}:${path}:${career?.countryCode || career?.stateCode || ''}:${career?.city || ''}:${career?.currency || ''}:${career?.exchangeRate || ''}:${isCourierCareer(career) ? 'courier' : ''}`}
         gameId={game.id}
         countryCode={career?.countryCode || null}
         stateCode={career?.stateCode || null}
@@ -72,6 +73,7 @@ export default function App() {
         cityCostFactor={career?.cityCostFactor || null}
         citySalaryFactor={career?.citySalaryFactor || null}
         cityMarketLabel={career?.cityMarketLabel || null}
+        courier={isCourierCareer(career)}
       >
         {page}
       </GameProvider>

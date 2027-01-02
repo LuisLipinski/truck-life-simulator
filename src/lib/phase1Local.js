@@ -1,3 +1,4 @@
+import { isDelivery } from '../config/courier.js'
 import { getCareer, loadCareers, saveCareers } from './storage.js'
 import { getGame, getGameForCareer } from '../config/games.js'
 
@@ -175,8 +176,9 @@ export function tripVehicleLabel(trip) {
     .join(' ')
 }
 
+// As entregas da Fase 0 não contam para as promoções do caminhão.
 export function totalMiles(state) {
-  return state.trips.reduce((sum, trip) => sum + tripDistance(trip), 0)
+  return state.trips.filter((trip) => !isDelivery(trip)).reduce((sum, trip) => sum + tripDistance(trip), 0)
 }
 
 export const totalDistance = totalMiles

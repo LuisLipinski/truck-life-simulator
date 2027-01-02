@@ -55,6 +55,27 @@
 .check-field input:checked, .data-table input[type="checkbox"]:checked, .career-select-checkbox:checked { border-color: var(--signal); background: var(--signal); }
 .check-field input:checked::after, .data-table input[type="checkbox"]:checked::after, .career-select-checkbox:checked::after { transform: rotate(45deg); }
 .check-field input:disabled { opacity: .5; cursor: not-allowed; }
+
+.choice-field > legend, .rating-field > legend { margin-bottom: 6px; font-size: .9375rem; }
+.choice-field > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 10px; }
+.choice-field label { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--lane-strong); border-radius: var(--radius-control); cursor: pointer; }
+.choice-field label:hover { border-color: var(--signal); }
+.choice-field label.selected { border-color: var(--signal); background: var(--asphalt-light); }
+.choice-field label:has(:focus-visible) { outline: 3px solid var(--signal); outline-offset: 2px; }
+.choice-field label:has(:disabled) { cursor: not-allowed; border-color: var(--lane); color: var(--haze); }
+.choice-field input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--signal); }
+.choice-field input:focus-visible { outline: none; }
+.choice-field strong { display: block; }
+.choice-field small { display: block; color: var(--haze); }
+.choice-field + .choice-field, .choice-field + .field-grid, .field-grid + .rating-field { margin-top: 18px; }
+.career-change-form > .choice-field { margin-bottom: 18px; }
+.career-change-form > .choice-field + .field-grid { margin-top: 0; margin-bottom: 18px; }
+
+.rating-field > div { display: inline-flex; }
+.rating-field label { position: relative; display: grid; place-items: center; width: 44px; height: 44px; color: var(--lane-strong); font-size: 1.75rem; line-height: 1; cursor: pointer; }
+.rating-field label.filled { color: var(--amber); }
+.rating-field input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.rating-field label:has(:focus-visible) { outline: 3px solid var(--signal); outline-offset: -3px; border-radius: var(--radius-control); }
 .check-field small { display: block; color: var(--haze); }
 .form-hint { color: var(--haze); font-size: .9375rem; }
 .form-hint + form { margin-top: 18px; }

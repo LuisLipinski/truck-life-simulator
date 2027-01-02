@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { describeMarketFactor } from '../../config/cityMarkets.js'
+import { COMPANY_CAR_OPTIONS } from '../../config/courier.js'
 import { formatMoney, getGame } from '../../config/games.js'
 import { ApiProblemError } from '../../lib/authApi.js'
 import { careerApi } from '../../lib/careerApi.js'
@@ -14,6 +15,7 @@ import { useConfirm } from '../ConfirmProvider.jsx'
 import { useGame } from '../GameContext.jsx'
 import SettlementItems from '../SettlementItems.jsx'
 import { useToast } from '../ToastProvider.jsx'
+import ChoiceField from '../ui/ChoiceField.jsx'
 import { Field } from '../ui/Field.jsx'
 
 const DEFAULT_EFFECTIVE_DAY = WEEKDAY_OPTIONS[0].value
@@ -21,12 +23,13 @@ const DEFAULT_EFFECTIVE_DAY = WEEKDAY_OPTIONS[0].value
 const WEEKDAYS = WEEKDAY_OPTIONS.map((day) => <option key={day.value} value={day.value}>{day.label}</option>)
 
 // Mostra, antes da troca, o que a empresa atual paga a quem pede demissão.
-function ExitSettlement({ quote, countryCode }) {
+function ExitSettlement({ quote, countryCode, cdlDebt }) {
   return (
     <div className="exit-settlement">
       <dl className="lines">
         <SettlementItems items={quote.items} currency={quote.currency} countryCode={countryCode} />
         <div className="total"><dt>Rescisão da {quote.companyName || 'empresa atual'}</dt><dd>{formatCurrency(quote.amount, quote.currency)}</dd></div>
+        {cdlDebt > 0 && <div><dt>Devolução do curso de CDL<small>A empresa pagou o curso, e você ainda não chegou ao Nível 2</small></dt><dd className="negative">{formatCurrency(-cdlDebt, quote.currency)}</dd></div>}
       </dl>
       <p className="form-hint">{quote.policySummary} A conta usa os holerites já gerados desde que você entrou na empresa.{quote.policySource && <> <a href={quote.policySource} target="_blank" rel="noreferrer">Ver a regra</a></>}</p>
     </div>
@@ -49,6 +52,10 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
   const [baseEffectiveDay, setBaseEffectiveDay] = useState(DEFAULT_EFFECTIVE_DAY)
   const [saving, setSaving] = useState(false)
   const [serverQuote, setServerQuote] = useState(null)
+  const [carMode, setCarMode] = useState(career.defaultTruckMake ? 'FIXED' : 'POOL')
+  const [carMake, setCarMake] = useState(career.defaultTruckMake || '')
+  const [carModel, setCarModel] = useState(career.defaultTruckModel || '')
+  const cdlDebt = Number(career.cdlSponsorshipDebt || 0)
 
   useEffect(() => {
     setMode(initialMode)
@@ -188,7 +195,7 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
     const settlement = Number(exitQuote?.amount || 0) > 0 ? formatCurrency(exitQuote.amount, exitQuote.currency) : ''
     const confirmed = await confirm({
       title: 'Confirmar troca de empresa?',
-      message: `A partir de ${effectiveDayLabel}, você trabalha na ${nextCompany}. Viagens e holerites antigos continuam com ${career.company || 'a empresa anterior'}${settlement ? `, que paga ${settlement} de rescisão` : ''}.`,
+      message: `A partir de ${effectiveDayLabel}, você trabalha na ${nextCompany}. Viagens e holerites antigos continuam com ${career.company || 'a empresa anterior'}${settlement ? `, que paga ${settlement} de rescisão` : ''}.${cdlDebt > 0 ? ` Você devolve ${formatMoney(cdlDebt, game)} do curso de CDL.` : ''}`,
       confirmLabel: 'Trocar empresa',
       tone: 'warning',
     })
@@ -213,6 +220,29 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
       setCompany('')
       setCompanyEffectiveDay(DEFAULT_EFFECTIVE_DAY)
       toast.success(`Agora você trabalha na ${nextCompany}.${settlement ? ` A rescisão de ${settlement} caiu no saldo.` : ''}`)
+      onSaved?.()
+    } catch (error) {
+      await handleServerError(error)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function submitVehicle(event) {
+    event.preventDefault()
+    const fixed = carMode === 'FIXED'
+    if (fixed && (!carMake.trim() || !carModel.trim())) {
+      toast.error('Informe a marca e o modelo do carro.')
+      return
+    }
+    if (!requireServerReady()) return
+    setSaving(true)
+    try {
+      await refreshServerCareer(await careerApi.updateDefaultTruck(game.id, career.serverCareerId, {
+        defaultTruckMake: fixed ? carMake.trim() : null,
+        defaultTruckModel: fixed ? carModel.trim() : null,
+      }))
+      toast.success(fixed ? `${carMake.trim()} ${carModel.trim()} é o seu carro fixo.` : 'Você usa o carro que vier no trabalho.')
       onSaved?.()
     } catch (error) {
       await handleServerError(error)
@@ -280,7 +310,7 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
     }
   }
 
-  const titles = { driver: 'Editar nome do motorista', biography: 'Editar biografia', employer: 'Trocar empresa', base: 'Mudar base' }
+  const titles = { driver: 'Editar nome do motorista', biography: 'Editar biografia', employer: 'Trocar empresa', vehicle: 'Com que carro você trabalha', base: 'Mudar base' }
   const blocked = saving || (career.serverBacked && !serverReady)
   const modes = [['driver', 'Nome'], ['biography', 'Biografia'], ['employer', 'Empresa'], ['base', 'Base']]
 
@@ -318,8 +348,21 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
           <Field label="Quando a troca passa a valer?" hint={`O ${game.shortName} não tem calendário, então vale o dia da semana.`}>
             <select id="career-company-day" value={companyEffectiveDay} onChange={(event) => setCompanyEffectiveDay(event.target.value)} required>{WEEKDAYS}</select>
           </Field>
-          {exitQuote && <ExitSettlement quote={exitQuote} countryCode={career.countryCode} />}
+          {exitQuote && <ExitSettlement quote={exitQuote} countryCode={career.countryCode} cdlDebt={cdlDebt} />}
           <button className="button primary" type="submit" disabled={blocked}>{saving ? 'Salvando…' : 'Trocar empresa'}</button>
+        </form>
+      )}
+
+      {mode === 'vehicle' && (
+        <form className="career-change-form" id="career-vehicle-editor" onSubmit={submitVehicle}>
+          <ChoiceField legend="Carro da empresa" name="carMode" value={carMode} onChange={setCarMode} options={COMPANY_CAR_OPTIONS} />
+          {carMode === 'FIXED' && (
+            <div className="field-grid">
+              <Field label="Marca"><input value={carMake} maxLength="80" onChange={(event) => setCarMake(event.target.value)} placeholder="Ex.: Ford" /></Field>
+              <Field label="Modelo"><input value={carModel} maxLength="120" onChange={(event) => setCarModel(event.target.value)} placeholder="Ex.: Bronco" /></Field>
+            </div>
+          )}
+          <button className="button primary" type="submit" disabled={blocked}>{saving ? 'Salvando…' : 'Salvar carro'}</button>
         </form>
       )}
 

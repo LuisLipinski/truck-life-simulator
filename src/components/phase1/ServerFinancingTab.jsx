@@ -182,7 +182,7 @@ export default function ServerFinancingTab({ career }) {
       {openContracts.map((contract) => <ContractCard key={contract.id} contract={contract} period={period} busy={busy} onPay={pay} />)}
       {vehicle && <OwnedTruck vehicle={vehicle} careerId={career.id} />}
       <LoanPanel career={career} currency={currency} busy={busy} onContract={contractLoan} />
-      {!vehicle && <TruckPurchase career={career} currency={currency} busy={busy} onAcquire={acquire} />}
+      {!vehicle && !game.courier && <TruckPurchase career={career} currency={currency} busy={busy} onAcquire={acquire} />}
       {paidContracts.length > 0 && (
         <details className="panel disclosure">
           <summary>Contratos quitados <small>{paidContracts.length}</small></summary>

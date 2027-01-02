@@ -42,6 +42,8 @@ export function toServerTripPayload(trip = {}) {
     truckModel: trip.truckModel || undefined,
     odometerStart: optionalNumber(trip.odometerStart),
     odometerEnd: optionalNumber(trip.odometerEnd),
+    courierCargo: trip.courierCargo || undefined,
+    customerRating: optionalNumber(trip.customerRating),
   }
 }
 

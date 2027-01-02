@@ -23,13 +23,37 @@ export const PHASE1_SECTIONS = [
   { id: 'mods', label: 'Mods', icon: 'mods', tabs: [{ id: 'mods' }] },
 ]
 
-export const PHASE1_TAB_IDS = PHASE1_SECTIONS.flatMap((section) => section.tabs.map((tab) => tab.id))
+// Na Fase 0 as viagens são entregas, a qualificação é a CDL e ainda não existe Academy de caminhão.
+const COURIER_SECTIONS = PHASE1_SECTIONS.map((section) => section.id !== 'journal' ? section : {
+  ...section,
+  tabs: [
+    { id: 'progress', label: 'Entregas' },
+    { id: 'incidents', label: 'Ocorrências' },
+    { id: 'qualifications', label: 'CDL' },
+  ],
+})
 
-export function sectionOfTab(tabId) {
-  return PHASE1_SECTIONS.find((section) => section.tabs.some((tab) => tab.id === tabId)) || PHASE1_SECTIONS[0]
+export function sectionsFor(game) {
+  return game.courier ? COURIER_SECTIONS : PHASE1_SECTIONS
+}
+
+export function tabIdsFor(game) {
+  return sectionsFor(game).flatMap((section) => section.tabs.map((tab) => tab.id))
+}
+
+export function sectionOfTab(tabId, game) {
+  const sections = sectionsFor(game)
+  return sections.find((section) => section.tabs.some((tab) => tab.id === tabId)) || sections[0]
+}
+
+const COURIER_HELP = {
+  progress: 'Registre cada entrega feita no ATS, com a nota que o cliente deu. Não importa se você usou um trabalho rápido ou um carro da sua conta no jogo. Depois que o holerite fecha a semana, as entregas dela não podem mais ser excluídas.',
+  incidents: 'Multas, acidentes e cobranças podem sair do saldo na hora ou ficar para o próximo holerite.',
+  qualifications: 'A CDL encerra a Fase 0. Você entra em uma transportadora como caminhoneiro de Nível 1, com o mesmo saldo, contas e dívidas.',
 }
 
 export function tabHelp(tabId, game) {
+  if (game.courier && COURIER_HELP[tabId]) return COURIER_HELP[tabId]
   const period = game.payrollPeriod === 'monthly' ? 'mês' : 'semana'
   return ({
     overview: 'É o resumo da carreira e o atalho para o próximo passo. Nome, empresa, base e biografia são editados aqui.',

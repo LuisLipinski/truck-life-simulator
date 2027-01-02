@@ -28,6 +28,8 @@ import { useToast } from './ToastProvider.jsx'
 import AcademyGuideTab from './phase1/AcademyGuideTab.jsx'
 import CareerHeader from './phase1/CareerHeader.jsx'
 import CareerManagementPanel from './phase1/CareerManagementPanel.jsx'
+import CdlTab from './phase1/CdlTab.jsx'
+import CourierRules from './phase1/CourierRules.jsx'
 import FinancesTab from './phase1/FinancesTab.jsx'
 import HistoryTab from './phase1/HistoryTab.jsx'
 import IncidentsTab from './phase1/IncidentsTab.jsx'
@@ -43,15 +45,15 @@ import ServerIncidentsTab from './phase1/ServerIncidentsTab.jsx'
 import ServerPayslipTab from './phase1/ServerPayslipTab.jsx'
 import ServerQualificationsTab from './phase1/ServerQualificationsTab.jsx'
 import TripsTab from './phase1/TripsTab.jsx'
-import { PHASE1_SECTIONS, PHASE1_TAB_IDS, sectionOfTab, tabHelp } from './phase1/tabs.js'
+import { sectionOfTab, sectionsFor, tabHelp, tabIdsFor } from './phase1/tabs.js'
 import AppLink from './ui/AppLink.jsx'
 import Icon from './ui/Icon.jsx'
 import Modal from './ui/Modal.jsx'
 
 // A aba fica no endereço: recarregar a página ou guardar o link volta para o mesmo lugar.
-function readTabFromAddress() {
+function readTabFromAddress(game) {
   const tab = new URLSearchParams(window.location.hash.split('?')[1] || '').get('tab')
-  return PHASE1_TAB_IDS.includes(tab) ? tab : 'overview'
+  return tabIdsFor(game).includes(tab) ? tab : 'overview'
 }
 
 function writeTabToAddress(tab, route) {
@@ -97,7 +99,7 @@ export default function Phase1Page({ careerId, onBack }) {
   const toast = useToast()
   const career = getCareer(careerId, game.id)
   const [savedState, setState] = useState(() => loadPhase1State(careerId, game.id))
-  const [activeTab, setActiveTab] = useState(readTabFromAddress)
+  const [activeTab, setActiveTab] = useState(() => readTabFromAddress(game))
   const [promotionLevel, setPromotionLevel] = useState(null)
   const [careerEditorMode, setCareerEditorMode] = useState(null)
   const [serverDataRevision, setServerDataRevision] = useState(0)
@@ -105,7 +107,7 @@ export default function Phase1Page({ careerId, onBack }) {
     () => withServerProgress(savedState, career),
     [savedState, career?.serverBacked, career?.currentLevel, career?.currentOperationalWeek, career?.currentPayrollMonth, career?.currentBalance],
   )
-  const activeSection = sectionOfTab(activeTab)
+  const activeSection = sectionOfTab(activeTab, game)
   const phase1Ended = Boolean(career?.serverBacked && Number(career.currentPhase || 1) >= 2)
 
   function goToTab(id) {
@@ -230,6 +232,7 @@ export default function Phase1Page({ careerId, onBack }) {
   }
 
   function celebrateMilestone(beforeDistance, afterDistance) {
+    if (game.courier) return
     const goal = game.promotionGoals[state.currentLevel - 1]
     if (state.currentLevel < 3 && beforeDistance < goal && afterDistance >= goal) setPromotionLevel(state.currentLevel + 1)
   }
@@ -267,7 +270,8 @@ export default function Phase1Page({ careerId, onBack }) {
         const withoutDraft = { ...refreshed, tripDraft: null }
         setState(withoutDraft)
         const afterDistance = totalMiles(refreshed)
-        toast.success(`Viagem registrada: ${formatDistance(tripDistance(serverTripToPhase1Trip(created, game.id)), game)} adicionados à carreira.`)
+        const registered = formatDistance(tripDistance(serverTripToPhase1Trip(created, game.id)), game)
+        toast.success(game.courier ? `Entrega registrada: ${registered}.` : `Viagem registrada: ${registered} adicionados à carreira.`)
         celebrateMilestone(beforeDistance, afterDistance)
       } catch {
         markServerCareerTripsUnavailable(game.id, career.id)
@@ -278,7 +282,7 @@ export default function Phase1Page({ careerId, onBack }) {
       }
       return true
     } catch (error) {
-      toast.error(error?.message || 'Tente de novo em instantes.', { title: 'Viagem não registrada' })
+      toast.error(error?.message || 'Tente de novo em instantes.', { title: game.courier ? 'Entrega não registrada' : 'Viagem não registrada' })
       return false
     }
   }
@@ -369,16 +373,16 @@ export default function Phase1Page({ careerId, onBack }) {
     }
 
     const confirmed = await confirm({
-      title: 'Excluir viagem?',
+      title: game.courier ? 'Excluir entrega?' : 'Excluir viagem?',
       message: `O trecho ${trip.origin || 'Origem não informada'} → ${trip.destination || 'Destino não informado'} sai do diário, junto com a distância dele.`,
-      confirmLabel: 'Excluir viagem',
+      confirmLabel: game.courier ? 'Excluir entrega' : 'Excluir viagem',
       tone: 'danger',
     })
     if (!confirmed) return
 
     if (!career.serverBacked) {
       commit({ ...state, trips: state.trips.filter((item) => String(item.id) !== String(trip.id)) })
-      toast.success('Viagem excluída.')
+      toast.success(game.courier ? 'Entrega excluída.' : 'Viagem excluída.')
       return
     }
 
@@ -396,7 +400,7 @@ export default function Phase1Page({ careerId, onBack }) {
 
     try {
       await refreshServerTrips()
-      toast.success('Viagem excluída.')
+      toast.success(game.courier ? 'Entrega excluída.' : 'Viagem excluída.')
     } catch {
       markServerCareerTripsUnavailable(game.id, career.id)
       setState((current) => ({
@@ -433,8 +437,8 @@ export default function Phase1Page({ careerId, onBack }) {
         </Modal>
       )}
       <CareerHeader career={career} state={state} phase1Ended={phase1Ended} onBack={onBack} />
-      <nav className="phase1-tabs" aria-label="Seções da Fase 1" data-tour="main-navigation">
-        {PHASE1_SECTIONS.map((section) => (
+      <nav className="phase1-tabs" aria-label={game.courier ? 'Seções da Fase 0' : 'Seções da Fase 1'} data-tour="main-navigation">
+        {sectionsFor(game).map((section) => (
           <button key={section.id} type="button" className={activeSection.id === section.id ? 'active' : ''} aria-current={activeSection.id === section.id ? 'page' : undefined} onClick={() => goToTab(section.tabs[0].id)}>
             <Icon name={section.icon} />{section.label}
           </button>
@@ -458,11 +462,12 @@ export default function Phase1Page({ careerId, onBack }) {
         {activeTab === 'incidents' && (career.serverBacked
           ? <ServerIncidentsTab career={career} state={state} />
           : <IncidentsTab state={state} commit={commit} />)}
-        {activeTab === 'qualifications' && (career.serverBacked
+        {activeTab === 'qualifications' && game.courier && <CdlTab career={career} onOpenTab={goToTab} onObtained={() => writeTabToAddress('overview', game.routes.phase1)} />}
+        {activeTab === 'qualifications' && !game.courier && (career.serverBacked
           ? <ServerQualificationsTab career={career} />
           : <QualificationsTab state={state} commit={commit} />)}
         {activeTab === 'academy' && <AcademyGuideTab onOpenQualifications={() => goToTab('qualifications')} />}
-        {activeTab === 'rules' && <RulesTab level={state.currentLevel} />}
+        {activeTab === 'rules' && (game.courier ? <CourierRules /> : <RulesTab level={state.currentLevel} />)}
         {activeTab === 'mods' && <ModsTab />}
         {activeTab === 'history' && <HistoryTab career={career} state={state} />}
         {help && <details className="tab-help"><summary>Para que serve esta tela</summary><p>{help}</p></details>}

@@ -91,6 +91,7 @@
 .qualification-card .status { align-self: flex-start; margin-top: 14px; }
 .card-grid .qualification-card > .status.done { color: var(--sign-text); }
 .qualification-card > .button { margin-top: auto; }
+.qualification-card > p + .checklist { margin-top: 12px; }
 .qualification-card > .check-field, .qualification-card > .checklist, .qualification-card > .lines { margin-bottom: 18px; }
 .progress { height: 8px; margin: 16px 0 12px; border-radius: 4px; background: var(--night); overflow: hidden; }
 .progress span { display: block; height: 100%; background: var(--amber); }
