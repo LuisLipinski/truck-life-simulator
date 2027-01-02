@@ -7,6 +7,7 @@ import { useEntitlements } from '../components/premium/EntitlementProvider.jsx'
 import PremiumGate from '../components/premium/PremiumGate.jsx'
 import AppLink from '../components/ui/AppLink.jsx'
 import Icon from '../components/ui/Icon.jsx'
+import LoadState from '../components/ui/LoadState.jsx'
 import { formatMoney, getGameForCareer } from '../config/games.js'
 import { downloadCSVTemplate, downloadExcelTemplate, exportCareersCSV, importCareerFile } from '../lib/csv.js'
 import { loadPhase1State } from '../lib/phase1.js'
@@ -77,7 +78,7 @@ export default function CareersPage() {
   const toast = useToast()
   const confirm = useConfirm()
   const entitlements = useEntitlements()
-  const { failedGames, retry } = useCareerSync()
+  const { account, failedGames, retry } = useCareerSync()
   const accountListFailed = failedGames.includes(game.id)
   const [retrying, setRetrying] = useState(false)
   const [careers, setCareers] = useState(() => loadCareers(game.id))
@@ -230,7 +231,16 @@ export default function CareersPage() {
         </section>
       )}
 
-      {careers.length === 0 && accountListFailed ? null : careers.length === 0 ? (
+      {account && (
+        <LoadState
+          loading={account === 'connecting'}
+          loadingText="Carregando as carreiras da sua conta…"
+          title="As carreiras da sua conta não carregaram"
+          onRetry={() => window.location.reload()}
+        />
+      )}
+
+      {careers.length === 0 && (account || accountListFailed) ? null : careers.length === 0 ? (
         <div className="empty-state">
           <h2>Nenhuma carreira por aqui ainda</h2>
           <p>Crie seu motorista em menos de um minuto. Se já tem um arquivo exportado, importe abaixo.</p>

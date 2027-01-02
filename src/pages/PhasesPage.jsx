@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useGame } from '../components/GameContext.jsx'
+import MissingCareer from '../components/MissingCareer.jsx'
 import AppLink from '../components/ui/AppLink.jsx'
 import { getActiveCareerId, getCareer, setActiveCareer } from '../lib/storage.js'
 
@@ -12,14 +13,7 @@ export default function PhasesPage({ careerId }) {
     if (career?.id) setActiveCareer(career.id, game.id)
   }, [career?.id, game.id])
 
-  if (!career) {
-    return (
-      <main className="page-shell narrow-shell">
-        <AppLink className="back-link" to={game.routes.careers}>← Carreiras</AppLink>
-        <div className="empty-state"><h2>Carreira não encontrada</h2><p>Volte para a lista e escolha uma carreira de {game.shortName}.</p></div>
-      </main>
-    )
-  }
+  if (!career) return <MissingCareer />
 
   const phase2Unlocked = Number(career.currentPhase || 1) >= 2
   const careerQuery = `?career=${encodeURIComponent(career.id)}`

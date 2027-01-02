@@ -362,7 +362,7 @@ describe('career profile and effective changes', () => {
     setInputValue(container.querySelector('#career-edit-driver'), 'Corrected Driver')
     act(() => container.querySelector('.career-change-form [type="submit"]').click())
 
-    act(() => document.querySelector('button[aria-label="Fechar edição"]').click())
+    expect(document.querySelector('.career-editor-modal')).toBeNull()
     act(() => container.querySelector('button[aria-label="Editar biografia"]').click())
     expect(container.querySelector('#career-edit-driver')).toBeNull()
     expect(container.querySelector('#career-edit-bio')).not.toBeNull()
@@ -440,6 +440,7 @@ describe('career profile and effective changes', () => {
     }
     renderCareer(careerId, { openJournal: false })
     await changeTo('Future Logistics')
+    expect(document.querySelector('.career-editor-modal')).toBeNull()
 
     const state = loadPhase1State(careerId)
     expect(state.balance).toBe(5037.5)

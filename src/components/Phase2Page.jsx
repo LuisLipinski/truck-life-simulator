@@ -7,6 +7,7 @@ import { CAREER_UPDATED_EVENT } from '../lib/storage.js'
 import { WEEKDAY_OPTIONS, weekdayLabel } from '../lib/tripWeek.js'
 import { vehicleApi } from '../lib/vehicleApi.js'
 import { useGame } from './GameContext.jsx'
+import MissingCareer from './MissingCareer.jsx'
 import SettlementItems from './SettlementItems.jsx'
 import { useToast } from './ToastProvider.jsx'
 import AppLink from './ui/AppLink.jsx'
@@ -150,6 +151,8 @@ export default function Phase2Page({ career, onBack }) {
     window.dispatchEvent(new CustomEvent(CAREER_UPDATED_EVENT, { detail: { careerId: career.id, gameId: game.id, source: 'phase2-transition' } }))
     toast.success(`Você agora é agregado da ${transition.carrierContract?.carrierName || transition.previousCompanyName}.`, { title: 'Fase 2 iniciada' })
   }
+
+  if (!career) return <MissingCareer />
 
   const backButton = <button className="back-link" type="button" onClick={onBack}>← Fases</button>
   const phase1Link = (tab) => `${game.routes.phase1}?career=${encodeURIComponent(career?.id || '')}&tab=${tab}`

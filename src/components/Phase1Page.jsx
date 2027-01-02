@@ -22,6 +22,7 @@ import { CAREER_UPDATED_EVENT, getCareer, setActiveCareer, updateCareer } from '
 import { tripApi } from '../lib/tripApi.js'
 import { useConfirm } from './ConfirmProvider.jsx'
 import { useGame } from './GameContext.jsx'
+import MissingCareer from './MissingCareer.jsx'
 import { useTutorial } from './GuidedTutorial.jsx'
 import { useToast } from './ToastProvider.jsx'
 import AcademyGuideTab from './phase1/AcademyGuideTab.jsx'
@@ -158,7 +159,7 @@ export default function Phase1Page({ careerId, onBack }) {
   ])
 
   if (!career) {
-    return <main className="page-shell narrow-shell"><div className="empty-state"><h2>Carreira não encontrada</h2><p>Ela pode ter sido excluída ou estar em outro navegador.</p><button className="button primary" type="button" onClick={onBack}>Voltar</button></div></main>
+    return <MissingCareer />
   }
   if (career.serverBacked && career.serverTripsStatus !== 'ready') {
     const failed = career.serverTripsStatus === 'error'
@@ -425,6 +426,7 @@ export default function Phase1Page({ careerId, onBack }) {
             onUpdateProfile={updateProfile}
             onChangeEmployer={changeEmployer}
             onChangeBase={changeBase}
+            onSaved={() => setCareerEditorMode(null)}
             initialMode={careerEditorMode}
             lockedMode
           />

@@ -1,16 +1,19 @@
 import AppLink from '../components/ui/AppLink.jsx'
 import { useAuth } from '../components/auth/AuthProvider.jsx'
+import { useCareerSync } from '../components/auth/CareerServerProvider.jsx'
 import { GAMES } from '../config/games.js'
 import { loadCareers } from '../lib/storage.js'
 
-function careerCountLabel(gameId) {
+function careerCountLabel(gameId, account) {
   const count = loadCareers(gameId).length
+  if (count === 0 && account) return account === 'connecting' ? 'Carregando suas carreiras…' : 'Abrir carreiras'
   if (count === 0) return 'Criar a primeira carreira'
   return count === 1 ? '1 carreira' : `${count} carreiras`
 }
 
 export default function HomePage() {
   const auth = useAuth()
+  const { account } = useCareerSync()
   const showAccountInvite = !auth.isAuthenticated && !auth.waitingForAccount
   return (
     <main className="page-shell home-shell">
@@ -25,7 +28,7 @@ export default function HomePage() {
             <span className="game-card-copy">
               <strong>{game.name}</strong>
               <span>{game.description}</span>
-              <span className="game-card-count">{careerCountLabel(game.id)}</span>
+              <span className="game-card-count">{careerCountLabel(game.id, account)}</span>
             </span>
           </AppLink>
         ))}

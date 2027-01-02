@@ -33,7 +33,7 @@ function ExitSettlement({ quote, countryCode }) {
   )
 }
 
-export default function CareerManagementPanel({ career, closedWeeks, onUpdateProfile, onChangeEmployer, onChangeBase, initialMode = 'driver', lockedMode = false }) {
+export default function CareerManagementPanel({ career, closedWeeks, onUpdateProfile, onChangeEmployer, onChangeBase, onSaved, initialMode = 'driver', lockedMode = false }) {
   const game = useGame()
   const confirm = useConfirm()
   const toast = useToast()
@@ -149,6 +149,7 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
     }
     if (!career.serverBacked) {
       onUpdateProfile({ driverName: nextName, bio: nextBio, effectiveDate: '' })
+      onSaved?.()
       return
     }
     if (!requireServerReady()) return
@@ -164,6 +165,7 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
       toast.success(target === 'driver'
         ? 'Nome atualizado.'
         : 'Biografia atualizada.')
+      onSaved?.()
     } catch (error) {
       await handleServerError(error)
     } finally {
@@ -195,6 +197,7 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
       onChangeEmployer({ company: nextCompany, effectiveDate: companyEffectiveDay, settlement: exitQuote })
       setCompany('')
       setCompanyEffectiveDay(DEFAULT_EFFECTIVE_DAY)
+      onSaved?.()
       return
     }
     if (!requireServerReady()) return
@@ -210,6 +213,7 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
       setCompany('')
       setCompanyEffectiveDay(DEFAULT_EFFECTIVE_DAY)
       toast.success(`Agora você trabalha na ${nextCompany}.${settlement ? ` A rescisão de ${settlement} caiu no saldo.` : ''}`)
+      onSaved?.()
     } catch (error) {
       await handleServerError(error)
     } finally {
@@ -244,6 +248,7 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
     if (!career.serverBacked) {
       onChangeBase({ locationCode: baseLocationCode, city: nextCity, effectiveDate: baseEffectiveDay, profile: baseGame })
       setBaseEffectiveDay(DEFAULT_EFFECTIVE_DAY)
+      onSaved?.()
       return
     }
     if (!requireServerReady()) return
@@ -267,6 +272,7 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
       await refreshServerCareer(response)
       setBaseEffectiveDay(DEFAULT_EFFECTIVE_DAY)
       toast.success(`Sua base agora é ${nextCity}.`)
+      onSaved?.()
     } catch (error) {
       await handleServerError(error)
     } finally {

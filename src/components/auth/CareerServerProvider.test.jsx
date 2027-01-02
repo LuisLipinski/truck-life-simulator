@@ -128,6 +128,21 @@ describe('CareerServerProvider', () => {
     expect(mocks.get).not.toHaveBeenCalled()
   })
 
+  it('tells the screens whether the account is still connecting or did not answer', async () => {
+    const Account = () => <output>{String(useCareerSync().account)}</output>
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    for (const [status, expected] of [['loading', 'connecting'], ['error', 'unreachable']]) {
+      mocks.auth = { isAuthenticated: false, user: null, status, waitingForAccount: true }
+      await act(async () => { root.render(<CareerServerProvider key={status}><Account /></CareerServerProvider>) })
+      expect(container.querySelector('output').textContent).toBe(expected)
+    }
+    mocks.auth = { isAuthenticated: false, user: null, status: 'anonymous', waitingForAccount: false }
+    await act(async () => { root.render(<CareerServerProvider key="anonymous"><Account /></CareerServerProvider>) })
+    expect(container.querySelector('output').textContent).toBe('null')
+  })
+
   it('discovers authenticated server careers when this browser has no local migration registry', async () => {
     const serverCareer = {
       id: 'server-cross-device', game: 'ATS', driverName: 'Cross Device Driver',
