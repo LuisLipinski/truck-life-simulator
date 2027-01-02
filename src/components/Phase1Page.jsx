@@ -249,7 +249,7 @@ export default function Phase1Page({ careerId, onBack }) {
       const contextualTrip = {
         ...trip,
         employer: career.company || '',
-        baseSnapshot: careerBaseSnapshot(career),
+        baseSnapshot: { ...careerBaseSnapshot(career), careerLevel: state.currentLevel },
       }
       commit({ ...state, tripDraft: null, trips: [...state.trips, contextualTrip] })
       toast.success(`Viagem registrada: ${formatDistance(addedDistance, game)} adicionados à carreira.`)

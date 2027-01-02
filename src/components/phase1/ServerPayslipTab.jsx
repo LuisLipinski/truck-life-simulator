@@ -57,8 +57,11 @@ function toPayslip(source, game) {
     .map((item) => ({ label: taxLabel(item, game), amount: Number(item.amount || 0) }))
   const overtime = line('ROUTE_OVERRUN')
   const perDiem = line('PER_DIEM')
+  // O salário só vem com a fração do período quando houve promoção no meio dele.
+  const salary = line('BASE_SALARY')
   return {
     gross: Number(source.grossAmount || 0),
+    promotionSalary: salary?.quantity == null ? 0 : Number(salary.amount || 0),
     overtime: { minutes: Number(source.overrunMinutes ?? Number(overtime?.quantity || 0) * 60), rate: overtime?.rate, amount: Number(overtime?.amount || 0) },
     taxes: taxes.length > 0 ? taxes : [{ label: 'Impostos', amount: Number(source.taxAmount || 0) }],
     benefits: Number(source.benefitsAmount || 0),
@@ -283,6 +286,9 @@ export default function ServerPayslipTab({ career, state, phase1Ended = false })
   const currency = preview?.displayCurrency || settings?.displayCurrency || game.currency
   const money = (value) => formatCurrency(value, currency)
   const distance = Number(preview?.totalDistance || 0)
+  const salaried = level === 1 || list(preview?.lines).some((line) => line.code === 'BASE_SALARY')
+  const mileageLines = list(preview?.lines).filter((line) => line.code?.startsWith('MILEAGE_'))
+  const paysPerDiem = level > 1 || !monthly
   const ready = !monthly || closedWeeks.length >= game.minWeeksPerPayroll
   const due = contracts.reduce((total, contract) => total + dueAmount(contract, { week: currentWeek, month: currentMonth }, game.id), 0)
   const unpaidTrips = distance > 0 || (state?.trips || []).some((trip) => Number(trip.week) >= currentWeek)
@@ -321,21 +327,21 @@ export default function ServerPayslipTab({ career, state, phase1Ended = false })
           </section>
 
           <div className="stack">
-            {level === 1
-              ? <WorkedDays days={toWorkedDays(preview?.dailyWorkBreakdown)} />
-              : distance > 0 && <PaidDistance distance={distance} money={money} categories={list(preview?.lines).filter((line) => line.code?.startsWith('MILEAGE_')).map((line) => ({ label: game.payLabels[line.code.replace('MILEAGE_', '').toLowerCase()] || line.label, distance: Number(line.quantity), rate: Number(line.rate) }))} />}
+            {salaried && <WorkedDays days={toWorkedDays(preview?.dailyWorkBreakdown)} />}
+            {mileageLines.length > 0 && <PaidDistance distance={mileageLines.reduce((total, line) => total + Number(line.quantity || 0), 0)} money={money} categories={mileageLines.map((line) => ({ label: game.payLabels[line.code.replace('MILEAGE_', '').toLowerCase()] || line.label, distance: Number(line.quantity), rate: Number(line.rate) }))} />}
 
             {form && (
               <details className="panel disclosure payslip-settings">
-                <summary>Ajustar os valores <small>{level === 1 ? 'salário, hora extra, descontos' : `${game.perDiemLabel.toLowerCase()}, descontos`}</small></summary>
+                <summary>Ajustar os valores <small>{[salaried && 'salário, hora extra', paysPerDiem && game.perDiemLabel.toLowerCase(), 'descontos'].filter(Boolean).join(', ')}</small></summary>
                 <form className="disclosure-body" onSubmit={saveSettings}>
                   {!settings.editable && <p className="form-hint">O mês já tem semana encerrada. Os valores podem ser ajustados no próximo.</p>}
-                  {level === 1 ? (
+                  {salaried && (
                     <div className="field-grid">
                       {settingsField('level1Gross', `Salário ${game.payrollPeriodLabel} bruto`, 'Salário N1')}
                       {settingsField('routeOverrunRate', `Valor por hora de ${game.overtimeLabel}`, 'Route Overrun por hora')}
                     </div>
-                  ) : settingsField('perDiemRate', `${game.perDiemLabel} por dia`, game.perDiemLabel)}
+                  )}
+                  {paysPerDiem && settingsField('perDiemRate', `${game.perDiemLabel} por dia`, game.perDiemLabel)}
                   {settingsField('benefits', 'Outros descontos', 'Benefícios', 'Plano de saúde, previdência. Os impostos já são calculados.')}
                   {settingsDirty && <button className="button secondary" type="submit" disabled={!settings.editable || Boolean(busy) || uncertain}>{busy === 'settings' ? 'Salvando…' : 'Salvar valores'}</button>}
                 </form>

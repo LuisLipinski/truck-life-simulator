@@ -173,24 +173,16 @@ describe('trip defaults', () => {
     expect(document.body.textContent).toContain('dá 2.500 mi/h de média')
   })
 
-  it('asks before registering a trip that overlaps another one of the same week', async () => {
+  it('refuses a trip that overlaps another one', async () => {
     const onAdd = vi.fn().mockResolvedValue(true)
     const other = { id: 1, week: 1, origin: 'Fresno, CA', destination: 'Oakland, CA', departureDay: 'monday', departureTime: '09:00', arrivalDay: 'monday', arrivalTime: '12:00', miles: 150, ...buildWeeklyDateTimeRange('monday', '09:00', 'monday', '12:00') }
     const { form } = renderForm({ state: { trips: [other] }, onAdd })
     fillRequiredTrip(form)
     await submit(form)
 
-    const dialog = document.querySelector('[role="alertdialog"]')
-    expect(dialog.textContent).toContain('Duas viagens no mesmo horário?')
-    expect(dialog.textContent).toContain('Fresno, CA → Oakland, CA')
     expect(onAdd).not.toHaveBeenCalled()
-
-    await act(async () => {
-      dialog.querySelector('.react-confirm-confirm').click()
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-    expect(onAdd).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(document.body.textContent).toContain('Você já estava na estrada nesse horário: Fresno, CA → Oakland, CA, de Segunda-feira, 09:00 até Segunda-feira, 12:00.')
   })
 
   it('fills the way back of the last trip without copying its cargo', () => {

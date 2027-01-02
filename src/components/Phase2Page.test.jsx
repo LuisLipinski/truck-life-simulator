@@ -187,10 +187,33 @@ describe('Phase2Page transition', () => {
 
     const section = container.querySelector('.phase2-transition')
     expect(section.textContent).toContain('Falta combinar com quem você vai rodar')
-    expect(section.textContent).toContain('Saída da Road LogisticsArizona, semana 5')
+    expect(section.textContent).toContain('Rescisão da Road LogisticsArizona, semana 5')
     expect(section.textContent).toContain('Saída voluntária sem severance pay estatutário.')
-    expect(section.textContent).toContain('Salários pendentes continuam vindo pelo holerite')
+    expect(section.querySelector('a[href*="tab=payslip"]').textContent).toBe('gere o holerite')
     expect(container.textContent).not.toContain('A Fase 2 ainda está em construção')
+  })
+
+  it('lists each part of the settlement and what was withheld', async () => {
+    mocks.phase2.transition.mockResolvedValue({
+      ...pending,
+      terminationCountryCode: 'IT',
+      terminationStateCode: null,
+      displayCurrency: 'EUR',
+      statutorySettlementAmount: 591.5,
+      settlementItems: [
+        { code: 'UNUSED_LEAVE', grossAmount: 207.69, amount: 166.15 },
+        { code: 'EXTRA_MONTHLY_PAY', grossAmount: 225, amount: 180 },
+        { code: 'SEVERANCE_FUND', grossAmount: 200, amount: 200 },
+      ],
+    })
+    await render()
+
+    const rows = [...container.querySelectorAll('.phase2-transition .lines > div')].map((row) => row.textContent.replace(/\u00a0/g, ' '))
+    expect(rows).toHaveLength(4)
+    expect(rows[0]).toMatch(/^Férias não tiradas.*207,69 menos impostos.*166,15/)
+    expect(rows[1]).toMatch(/^13º proporcional.*180,00/)
+    expect(rows[2]).toMatch(/^Fundo de rescisão \(TFR\)(?!.*menos impostos).*200,00/)
+    expect(rows[3]).toMatch(/^Rescisão da Road Logistics.*591,50/)
   })
 
   it('leaves the way back open, without trapping the person on the form', async () => {

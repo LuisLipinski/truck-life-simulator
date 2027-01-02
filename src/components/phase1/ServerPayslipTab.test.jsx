@@ -224,6 +224,32 @@ afterEach(() => {
 })
 
 describe('ServerPayslipTab confirmation safety', () => {
+  it('shows the salary until the promotion next to the distance paid after it', async () => {
+    mocks.getSettings.mockResolvedValue({ editable: true, currentLevel: 2, level1Gross: 966, routeOverrunRate: 24.15, benefits: 36, perDiemRate: 80, displayCurrency: 'USD' })
+    mocks.getPreview.mockResolvedValue(preview({
+      level: 2,
+      grossAmount: 501.4,
+      totalDistance: 300,
+      lines: [
+        { code: 'BASE_SALARY', label: 'Weekly salary', type: 'EARNING', amount: 386.4, quantity: 0.4, rate: 966 },
+        { code: 'MILEAGE_NORMAL', label: 'Normal', type: 'EARNING', amount: 115, quantity: 200, rate: 0.575 },
+      ],
+    }))
+    await render()
+
+    expect(text()).toContain('Inclui US$ 386,40 de salário do Nível 1, até a promoção')
+    expect(text()).toContain('Horas trabalhadas')
+    expect(text()).toContain('200 mi pagos')
+  })
+
+  it('does not call a regular Level 1 salary a promotion', async () => {
+    mocks.getPreview.mockResolvedValue(preview({ lines: [{ code: 'BASE_SALARY', label: 'Weekly salary', type: 'EARNING', amount: 850, quantity: null, rate: null }] }))
+    await render()
+
+    expect(text()).not.toContain('até a promoção')
+    expect(text()).not.toContain('mi pagos')
+  })
+
   it('renders the payslip from the authoritative backend preview', async () => {
     await render('ats')
 

@@ -12,6 +12,7 @@ import {
   tripDistance,
   weeklyEmergencyReserveYield,
 } from '../../lib/phase1.js'
+import { payrollWeekLevels, splitPayrollWork } from '../../lib/payrollWork.js'
 import { formatDuration, WEEKDAY_OPTIONS } from '../../lib/tripWeek.js'
 import { useConfirm } from '../ConfirmProvider.jsx'
 import { useGame } from '../GameContext.jsx'
@@ -55,18 +56,25 @@ export default function PayslipTab({ career, state, commit }) {
   const monthNumber = Number(state.currentPayrollMonth || 1)
   const closedWeeks = useMemo(() => payrollWeeks(state, game), [game, state])
   const trips = useMemo(() => currentPayrollTrips(state, game), [game, state])
-  const mileage = useMemo(() => mileagePaySummary(trips, game), [game, trips])
-  const perDiemDays = useMemo(() => perDiemDaysForTrips(trips).days, [trips])
-  const work = useMemo(() => routeOverrunSummary(trips, undefined, game.routeOverrunRate, game), [game, trips])
+  // A promoção só muda o pagamento das viagens feitas depois dela.
+  const { salariedTrips, mileageTrips, salaryShare } = useMemo(() => {
+    const split = splitPayrollWork(payrollWeekLevels(closedWeeks, state), trips)
+    return level === 1 ? { ...split, salaryShare: 1 } : split
+  }, [closedWeeks, level, state, trips])
+  const mileage = useMemo(() => mileagePaySummary(mileageTrips, game), [game, mileageTrips])
+  // No Nível 1 só o ATS paga diária.
+  const perDiemDays = useMemo(() => perDiemDaysForTrips(monthly ? mileageTrips : trips).days, [mileageTrips, monthly, trips])
+  const work = useMemo(() => routeOverrunSummary(salariedTrips, undefined, game.routeOverrunRate, game), [game, salariedTrips])
   const distance = useMemo(() => trips.reduce((sum, trip) => sum + tripDistance(trip), 0), [trips])
   const ready = !monthly || closedWeeks.length >= game.minWeeksPerPayroll
   const periodName = monthly ? `Mês ${monthNumber}` : `Semana ${weekNumber}`
 
   function calculate() {
     const overtimeRate = positive(settings.overtimeRate)
-    const overtimePay = level === 1 ? Math.round((work.overrunMinutes * overtimeRate / 60) * 100) / 100 : 0
-    const perDiem = level === 1 ? 0 : perDiemDays * positive(settings.perDiemRate)
-    const gross = level === 1 ? positive(settings.level1Gross) + overtimePay : mileage.gross
+    const salary = Math.round(positive(settings.level1Gross) * salaryShare * 100) / 100
+    const overtimePay = Math.round((work.overrunMinutes * overtimeRate / 60) * 100) / 100
+    const perDiem = perDiemDays * positive(settings.perDiemRate)
+    const gross = salary + overtimePay + mileage.gross
     const taxBreakdown = estimateTaxes(gross, game)
     const taxesTotal = Object.values(taxBreakdown).reduce((sum, value) => sum + value, 0)
     const benefits = positive(settings.benefits)
@@ -80,7 +88,8 @@ export default function PayslipTab({ career, state, commit }) {
     const paidCategories = Object.entries(mileage.totals).filter(([, covered]) => covered > 0)
     return {
       gross,
-      overtime: { minutes: level === 1 ? work.overrunMinutes : 0, rate: overtimeRate, amount: overtimePay },
+      promotionSalary: level === 1 ? 0 : salary,
+      overtime: { minutes: work.overrunMinutes, rate: overtimeRate, amount: overtimePay },
       taxes: game.taxes.map(([key, label]) => ({ label, amount: taxBreakdown[key] || 0 })),
       taxBreakdown,
       taxesTotal,
@@ -93,11 +102,12 @@ export default function PayslipTab({ career, state, commit }) {
       reserveInterest: monthly ? monthlyEmergencyReserveYield(state.emergencyReserve) : weeklyEmergencyReserveYield(state.emergencyReserve),
       description: level === 1
         ? `Nível 1, salário ${game.payrollPeriodLabel}${work.overrunMinutes ? ` e ${formatDuration(work.overrunMinutes)} de ${game.overtimeLabel}` : ''}`
-        : `Nível ${level}, ${paidCategories.map(([category, covered]) => `${game.payLabels[category]} ${formatDistance(covered, game)}`).join(' e ') || `sem ${game.distanceName}`}`,
+        : `Nível ${level}, ${[salary > 0 && 'salário até a promoção', ...paidCategories.map(([category, covered]) => `${game.payLabels[category]} ${formatDistance(covered, game)}`)].filter(Boolean).join(' e ') || `sem ${game.distanceName}`}`,
     }
   }
 
   const payslip = calculate()
+  const paysPerDiem = level > 1 || !monthly
 
   async function closeWeek() {
     const confirmed = await confirm({
@@ -111,6 +121,7 @@ export default function PayslipTab({ career, state, commit }) {
       ...state,
       currentWeek: weekNumber + 1,
       closedOperationalWeeks: [...new Set([...(state.closedOperationalWeeks || []), weekNumber])].sort((a, b) => a - b),
+      closedWeekLevels: { ...(state.closedWeekLevels || {}), [weekNumber]: level },
     })
     const missing = game.minWeeksPerPayroll - closedWeeks.length - 1
     toast.success(missing > 0
@@ -144,7 +155,6 @@ export default function PayslipTab({ career, state, commit }) {
     const nextBalance = balanceAfterSalary - contribution
     const reserveAfterContribution = Number(state.emergencyReserve || 0) + contribution
     const nextReserve = reserveAfterContribution + payslip.reserveInterest
-    const salaried = level === 1
     const closedPeriod = {
       periodType: monthly ? 'month' : 'week',
       week: monthly ? closedWeeks.at(-1) : weekNumber,
@@ -156,6 +166,7 @@ export default function PayslipTab({ career, state, commit }) {
       [game.distanceField]: distance,
       level,
       gross: payslip.gross,
+      promotionSalary: payslip.promotionSalary,
       taxes: payslip.taxesTotal,
       taxBreakdown: payslip.taxBreakdown,
       benefits: payslip.benefits,
@@ -179,11 +190,11 @@ export default function PayslipTab({ career, state, commit }) {
       citySalaryFactor: game.citySalaryFactor || 1,
       employer: career?.company || '',
       driverName: career?.driverName || '',
-      routeElapsedMinutes: salaried ? work.totalElapsedMinutes : 0,
-      routeBreakMinutes: salaried ? work.totalBreakMinutes : 0,
-      routeWorkedMinutes: salaried ? work.totalMinutes : 0,
-      routeOverrunHours: salaried ? work.overrunHours : 0,
-      routeOverrunRate: salaried ? payslip.overtime.rate : 0,
+      routeElapsedMinutes: work.totalElapsedMinutes,
+      routeBreakMinutes: work.totalBreakMinutes,
+      routeWorkedMinutes: work.totalMinutes,
+      routeOverrunHours: work.overrunHours,
+      routeOverrunRate: salaryShare > 0 ? payslip.overtime.rate : 0,
       routeOverrunPay: payslip.overtime.amount,
     }
     const movement = (type, desc, amount, balance, reserve) => ({ date: now(), week: weekNumber, type, desc, value: amount, amount, balance, ...(reserve == null ? {} : { reserve }) })
@@ -216,6 +227,7 @@ export default function PayslipTab({ career, state, commit }) {
     money,
     payslip: {
       gross: period.gross,
+      promotionSalary: period.promotionSalary,
       overtime: { minutes: Number(period.routeOverrunHours || 0) * 60, rate: period.routeOverrunRate, amount: period.routeOverrunPay },
       taxes: [{ label: 'Impostos', amount: Number(period.taxes || 0) }],
       benefits: period.benefits,
@@ -237,21 +249,19 @@ export default function PayslipTab({ career, state, commit }) {
         </section>
 
         <div className="stack">
-          {level === 1
-            ? <WorkedDays days={workedDays} />
-            : mileage.gross > 0 && <PaidDistance distance={distance} money={money} categories={Object.entries(mileage.totals).filter(([, covered]) => covered > 0).map(([category, covered]) => ({ label: game.payLabels[category], distance: covered, rate: game.payRates[category] }))} />}
+          <WorkedDays days={workedDays} />
+          {mileage.gross > 0 && <PaidDistance distance={mileageTrips.reduce((sum, trip) => sum + tripDistance(trip), 0)} money={money} categories={Object.entries(mileage.totals).filter(([, covered]) => covered > 0).map(([category, covered]) => ({ label: game.payLabels[category], distance: covered, rate: game.payRates[category] }))} />}
 
           <details className="panel disclosure payslip-settings">
-            <summary>Ajustar os valores <small>{level === 1 ? 'salário, hora extra, descontos' : `${game.perDiemLabel.toLowerCase()}, descontos`}</small></summary>
+            <summary>Ajustar os valores <small>{[salaryShare > 0 && 'salário, hora extra', paysPerDiem && game.perDiemLabel.toLowerCase(), 'descontos'].filter(Boolean).join(', ')}</small></summary>
             <div className="disclosure-body">
-              {level === 1 ? (
+              {salaryShare > 0 && (
                 <div className="field-grid">
                   <Field label={`Salário ${game.payrollPeriodLabel} bruto`}><MoneyInput value={settings.level1Gross} onChange={set('level1Gross')} /></Field>
                   <Field label={`Valor por hora de ${game.overtimeLabel}`}><MoneyInput value={settings.overtimeRate} onChange={set('overtimeRate')} /></Field>
                 </div>
-              ) : (
-                <Field label={`${game.perDiemLabel} por dia`}><MoneyInput value={settings.perDiemRate} onChange={set('perDiemRate')} /></Field>
               )}
+              {paysPerDiem && <Field label={`${game.perDiemLabel} por dia`}><MoneyInput value={settings.perDiemRate} onChange={set('perDiemRate')} /></Field>}
               <Field label="Outros descontos" hint="Plano de saúde, previdência. Os impostos já são calculados."><MoneyInput value={settings.benefits} onChange={set('benefits')} /></Field>
             </div>
           </details>
