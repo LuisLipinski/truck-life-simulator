@@ -177,7 +177,7 @@ describe('public authentication pages', () => {
     render(<LoginPage params={new URLSearchParams({ registered: '1', email: 'maria@example.com' })} />)
 
     expect(container.textContent).toContain('Conta criada')
-    expect(container.textContent).toContain('Verifique seu e-mail antes de entrar')
+    expect(container.textContent).toContain('Entre com o e-mail e a senha que você acabou de cadastrar.')
     expect(container.querySelector('#login-email').value).toBe('maria@example.com')
   })
 

@@ -21,6 +21,12 @@ function roleLabel(role) {
   return 'Usuário'
 }
 
+function accountStatusLabel(status) {
+  if (status === 'ACTIVE') return 'Ativa'
+  if (status === 'PENDING_VERIFICATION') return 'Ativa (e-mail não confirmado)'
+  return status || 'Não informado'
+}
+
 function passwordLengthIsValid(value) {
   return Array.from(value).length >= PASSWORD_MIN_LENGTH && Array.from(value).length <= PASSWORD_MAX_LENGTH
 }
@@ -110,7 +116,7 @@ export default function AccountPage() {
           <div><span>Nome</span><strong>{user?.displayName || 'Não informado'}</strong></div>
           <div><span>E-mail</span><strong>{user?.email || 'Não informado'}</strong></div>
           <div><span>Perfil</span><strong>{roleLabel(user?.role)}</strong></div>
-          <div><span>Status</span><strong>{user?.status === 'ACTIVE' ? 'Ativa' : user?.status || 'Não informado'}</strong></div>
+          <div><span>Status</span><strong>{accountStatusLabel(user?.status)}</strong></div>
           <div><span>E-mail verificado</span><strong>{user?.emailVerified ? 'Sim' : 'Não'}</strong></div>
           <div><span>Conta criada</span><strong>{formatInstant(user?.createdAt)}</strong></div>
           <div><span>Último login</span><strong>{formatInstant(user?.lastLoginAt)}</strong></div>
