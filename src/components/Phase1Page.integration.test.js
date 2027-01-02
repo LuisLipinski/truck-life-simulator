@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Phase1Page from './Phase1Page.jsx'
 import { ConfirmProvider } from './ConfirmProvider.jsx'
-import { TUTORIAL_STEPS, TUTORIAL_STORAGE_KEY, TutorialProvider } from './GuidedTutorial.jsx'
+import { TUTORIAL_STORAGE_KEY, TutorialProvider, tutorialStepsForGame } from './GuidedTutorial.jsx'
 import { ToastProvider } from './ToastProvider.jsx'
 import { GameProvider } from './GameContext.jsx'
 import { CAREERS_KEY, ETS2_CAREERS_KEY, getCareer } from '../lib/storage.js'
@@ -15,6 +15,7 @@ let root
 let container
 
 beforeEach(() => {
+  window.location.hash = ''
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   localStorage.clear()
   sessionStorage.clear()
@@ -207,14 +208,14 @@ function registerOneMileTrip() {
 describe('promotion milestone integration', () => {
   it('opens the tab requested by the active guided-tour step', () => {
     const careerId = seedCareer({ level: 1, miles: 0 })
-    const incidentStep = TUTORIAL_STEPS.findIndex((step) => step.id === 'incident-form')
-    sessionStorage.setItem(TUTORIAL_STORAGE_KEY, JSON.stringify({ careerId, index: incidentStep }))
+    const financeStep = tutorialStepsForGame('ats').findIndex((step) => step.id === 'finance-summary')
+    sessionStorage.setItem(TUTORIAL_STORAGE_KEY, JSON.stringify({ careerId, index: financeStep }))
     window.location.hash = `#/phase1?career=${careerId}`
 
     renderCareer(careerId, { openJournal: false })
 
-    expect(container.querySelector('[data-tour="incident-form"]')).not.toBeNull()
-    expect(document.querySelector('.guided-tutorial-popover')?.textContent).toContain('Infrações e acidentes')
+    expect(container.querySelector('[data-tour="finance-summary"]')).not.toBeNull()
+    expect(document.querySelector('.guided-tutorial-popover')?.textContent).toContain('Morar custa dinheiro')
   })
 
   it('opens the Level 2 milestone modal when a trip crosses 10,000 miles and can open Qualifications', () => {

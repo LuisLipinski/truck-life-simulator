@@ -7,6 +7,8 @@ import { ApiProblemError } from '../../lib/authApi.js'
 import { phase1StorageKey } from '../../lib/phase1.js'
 import { getCareerImportRecord } from '../../lib/careerMigration.js'
 import { careersStorageKey, saveCareers } from '../../lib/storage.js'
+import { ConfirmProvider } from '../ConfirmProvider.jsx'
+import { ToastProvider } from '../ToastProvider.jsx'
 import CareerMigrationPanel from './CareerMigrationPanel.jsx'
 
 const { validateMock, importMock, recoverMock } = vi.hoisted(() => ({
@@ -69,7 +71,7 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  act(() => root.render(<CareerMigrationPanel userId="user-panel" />))
+  act(() => root.render(<ToastProvider><ConfirmProvider><CareerMigrationPanel userId="user-panel" /></ConfirmProvider></ToastProvider>))
 })
 
 afterEach(() => {
@@ -80,28 +82,30 @@ afterEach(() => {
   container = null
 })
 
+async function answerDialog(selector) {
+  await act(async () => {
+    document.querySelector(`[role="alertdialog"] ${selector}`).click()
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+}
+
+const localCopyIsIntact = () => {
+  expect(localStorage.getItem(careersStorageKey('ats'))).toContain('ats-local-panel')
+  expect(localStorage.getItem(phase1StorageKey('ats-local-panel', 'ats'))).toContain('2500')
+}
+
 describe('CareerMigrationPanel', () => {
-  it('shows the local summary before any request, validates first, then imports while preserving localStorage', async () => {
+  it('shows the career, validates on the server, asks, and only then imports it', async () => {
     expect(container.textContent).toContain('Driver Migration')
-    expect(container.textContent).toContain('Phoenix, AZ')
-    expect(container.textContent).toContain('Local Freight')
-    expect(container.textContent).toContain('O snapshot completo só é enviado ao backend')
+    expect(container.textContent).toContain('ATS, Local Freight em Phoenix, AZ')
+    expect(container.textContent).toContain('1 viagem e 1 holerite')
     expect(validateMock).not.toHaveBeenCalled()
-    expect(importMock).not.toHaveBeenCalled()
-    expect(recoverMock).not.toHaveBeenCalled()
 
-    validateMock.mockResolvedValue({
-      valid: true,
-      persisted: false,
-      summary: {
-        driverName: 'Driver Migration',
-        baseCity: 'Phoenix, AZ',
-        companyName: 'Local Freight',
-      },
-    })
-    await click('.career-migration-validate')
+    validateMock.mockResolvedValue({ valid: true, persisted: false, summary: {} })
+    await click('.career-migration-import')
 
-    expect(validateMock).toHaveBeenCalledTimes(1)
     const payload = validateMock.mock.calls[0][0]
     expect(payload).toMatchObject({
       sourceCareerId: 'ats-local-panel',
@@ -109,20 +113,11 @@ describe('CareerMigrationPanel', () => {
       sourceVersion: 12,
       state: { balance: 2500, currentWeek: 5 },
     })
-    expect(container.textContent).toContain('Validado pelo servidor')
-    expect(container.querySelector('.career-migration-import')).not.toBeNull()
+    expect(document.querySelector('[role="alertdialog"]').textContent).toContain('Levar Driver Migration para a sua conta?')
+    expect(importMock).not.toHaveBeenCalled()
 
-    importMock.mockResolvedValue({
-      operationId: payload.operationId,
-      sourceCareerId: 'ats-local-panel',
-      game: 'ATS',
-      sourceVersion: 12,
-      careerId: 'server-career-panel',
-      persisted: true,
-      idempotentReplay: false,
-      summary: { driverName: 'Driver Migration' },
-    })
-    await click('.career-migration-import')
+    importMock.mockResolvedValue({ operationId: payload.operationId, careerId: 'server-career-panel', summary: {} })
+    await answerDialog('.react-confirm-confirm')
 
     expect(importMock).toHaveBeenCalledWith(payload)
     expect(getCareerImportRecord('user-panel', 'ats', 'ats-local-panel')).toMatchObject({
@@ -130,58 +125,46 @@ describe('CareerMigrationPanel', () => {
       serverCareerId: 'server-career-panel',
       status: 'COMPLETED',
     })
-    expect(localStorage.getItem(careersStorageKey('ats'))).toContain('ats-local-panel')
-    expect(localStorage.getItem(phase1StorageKey('ats-local-panel', 'ats'))).toContain('2500')
-    expect(container.textContent).toContain('Já associadas a esta conta')
-    expect(container.textContent).toContain('Backup local preservado')
+    expect(container.textContent).toContain('Na conta')
+    localCopyIsIntact()
   })
 
-  it('recovers a lost local association without validating or importing the snapshot again', async () => {
+  it('changes nothing when the person cancels', async () => {
+    validateMock.mockResolvedValue({ valid: true, persisted: false, summary: {} })
+    await click('.career-migration-import')
+    await answerDialog('.react-confirm-cancel')
+
+    expect(importMock).not.toHaveBeenCalled()
+    expect(container.querySelector('.career-migration-import').disabled).toBe(false)
+    localCopyIsIntact()
+  })
+
+  it('reconnects a career that was already in the account instead of importing it twice', async () => {
+    validateMock.mockRejectedValue(new ApiProblemError('Already imported', { status: 409, code: 'CAREER_IMPORT_ALREADY_EXISTS' }))
     recoverMock.mockResolvedValue({
       operationId: '33333333-3333-4333-8333-333333333333',
-      sourceCareerId: 'ats-local-panel',
-      game: 'ATS',
-      sourceVersion: 12,
       careerId: 'server-career-recovered',
-      persisted: true,
-      idempotentReplay: true,
-      summary: { driverName: 'Driver Migration' },
+      summary: {},
     })
+    await click('.career-migration-import')
 
-    await click('.career-migration-recover')
-
-    expect(recoverMock).toHaveBeenCalledTimes(1)
     expect(recoverMock).toHaveBeenCalledWith('ats', 'ats-local-panel')
-    expect(validateMock).not.toHaveBeenCalled()
     expect(importMock).not.toHaveBeenCalled()
     expect(getCareerImportRecord('user-panel', 'ats', 'ats-local-panel')).toMatchObject({
-      operationId: '33333333-3333-4333-8333-333333333333',
       serverCareerId: 'server-career-recovered',
       status: 'COMPLETED',
       recoveredAt: expect.any(String),
     })
-    expect(localStorage.getItem(careersStorageKey('ats'))).toContain('ats-local-panel')
-    expect(localStorage.getItem(phase1StorageKey('ats-local-panel', 'ats'))).toContain('2500')
-    expect(container.textContent).toContain('Vínculo recuperado')
-    expect(container.textContent).toContain('Backup local preservado')
+    localCopyIsIntact()
   })
 
-  it('keeps the career pending when recovery returns 404 and never starts an import automatically', async () => {
-    recoverMock.mockRejectedValue(new ApiProblemError('Association not found', {
-      status: 404,
-      code: 'CAREER_IMPORT_NOT_FOUND',
-    }))
+  it('explains a refused career and keeps it pending in this browser', async () => {
+    validateMock.mockRejectedValue(new ApiProblemError('O servidor recusou os dados desta carreira.', { status: 422, code: 'CAREER_IMPORT_INVALID' }))
+    await click('.career-migration-import')
 
-    await click('.career-migration-recover')
-
-    expect(recoverMock).toHaveBeenCalledWith('ats', 'ats-local-panel')
-    expect(validateMock).not.toHaveBeenCalled()
-    expect(importMock).not.toHaveBeenCalled()
-    expect(getCareerImportRecord('user-panel', 'ats', 'ats-local-panel')).toBeNull()
-    expect(container.textContent).toContain('Vínculo não encontrado')
-    expect(container.textContent).toContain('Nada foi importado ou alterado')
-    expect(container.querySelector('.career-migration-validate')).not.toBeNull()
-    expect(localStorage.getItem(careersStorageKey('ats'))).toContain('ats-local-panel')
-    expect(localStorage.getItem(phase1StorageKey('ats-local-panel', 'ats'))).toContain('2500')
+    expect(container.querySelector('[role="alert"]').textContent).toContain('A carreira não foi levada. O servidor recusou os dados desta carreira. Ela continua neste navegador.')
+    expect(recoverMock).not.toHaveBeenCalled()
+    expect(getCareerImportRecord('user-panel', 'ats', 'ats-local-panel')?.status).not.toBe('COMPLETED')
+    localCopyIsIntact()
   })
 })

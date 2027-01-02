@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildWeeklyDateTimeRange, formatTripWeekMoment, weekdayLabel } from './tripWeek.js'
+import { buildWeeklyDateTimeRange, formatTripWeekMoment, weekdayLabel, formatDuration, overlappingTrip } from './tripWeek.js'
 
 describe('tripWeek', () => {
   it('builds a trip range inside the same weekday', () => {
@@ -27,5 +27,18 @@ describe('tripWeek', () => {
   it('formats weekday moments for the UI', () => {
     expect(weekdayLabel('wednesday')).toBe('Quarta-feira')
     expect(formatTripWeekMoment('wednesday', '14:20')).toBe('Quarta-feira, 14:20')
+  })
+
+  it('finds a trip that occupies the same stretch of the week', () => {
+    const schedule = (...args) => buildWeeklyDateTimeRange(...args)
+    const saved = [{ id: 1, ...schedule('monday', '08:00', 'monday', '12:00') }, { id: 2 }]
+    expect(overlappingTrip(schedule('monday', '11:00', 'monday', '13:00'), saved)?.id).toBe(1)
+    expect(overlappingTrip(schedule('monday', '12:00', 'monday', '13:00'), saved)).toBeNull()
+    expect(overlappingTrip(schedule('tuesday', '08:00', 'tuesday', '12:00'), saved)).toBeNull()
+    expect(overlappingTrip(null, saved)).toBeNull()
+  })
+
+  it('formats durations without leftover zeros', () => {
+    expect([45, 60, 495, 0].map(formatDuration)).toEqual(['45 min', '1 h', '8 h 15 min', '0 min'])
   })
 })

@@ -34,7 +34,7 @@ vi.mock('../../lib/tripApi.js', () => ({
   },
 }))
 
-import CareerServerProvider from './CareerServerProvider.jsx'
+import CareerServerProvider, { CareerSyncGate, useCareerSync } from './CareerServerProvider.jsx'
 
 let root
 let container
@@ -90,7 +90,8 @@ describe('CareerServerProvider', () => {
     await act(async () => {
       root.render(
         <CareerServerProvider>
-          <button type="button">Enviar viagem</button>
+          <p>Página inicial</p>
+          <CareerSyncGate><button type="button">Enviar viagem</button></CareerSyncGate>
         </CareerServerProvider>,
       )
     })
@@ -98,7 +99,8 @@ describe('CareerServerProvider', () => {
 
     expect(mocks.get).toHaveBeenCalledWith('ats', 'server-1')
     expect(container.querySelector('button')).toBeNull()
-    expect(container.textContent).toContain('Sincronizando com o servidor')
+    expect(container.textContent).toContain('Página inicial')
+    expect(container.textContent).toContain('Carregando as carreiras da sua conta…')
 
     await act(async () => {
       resolveCareer({ id: 'server-1', driverName: 'Server Driver', version: 1 })
@@ -117,7 +119,7 @@ describe('CareerServerProvider', () => {
     await act(async () => {
       root.render(
         <CareerServerProvider>
-          <button type="button">Carreira local</button>
+          <CareerSyncGate><button type="button">Carreira local</button></CareerSyncGate>
         </CareerServerProvider>,
       )
     })
@@ -267,5 +269,49 @@ describe('CareerServerProvider', () => {
       id: 'local-1',
       driverName: 'Local Backup',
     })
+  })
+
+  it('opens an account that has both an imported career and one created on the server', async () => {
+    markCareerImported(
+      'user-1',
+      { gameId: 'ats', sourceCareerId: 'local-1' },
+      { operationId: 'op-1', careerId: 'server-1', summary: {} },
+    )
+    mocks.list.mockImplementation((gameId) => Promise.resolve(gameId === 'ats'
+      ? [{ id: 'server-1', driverName: 'Imported', version: 1 }, { id: 'server-2', driverName: 'Created', version: 1 }]
+      : []))
+    mocks.get.mockResolvedValue({ id: 'server-1', driverName: 'Imported', version: 1 })
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root.render(<CareerServerProvider><CareerSyncGate><span>carreiras abertas</span></CareerSyncGate></CareerServerProvider>)
+    })
+    await flush()
+    await flush()
+
+    expect(container.textContent).toBe('carreiras abertas')
+    expect(getServerCareerOverlay({ id: 'server-2', events: [] }, 'ats')).toMatchObject({ driverName: 'Created' })
+  })
+
+  it('reports which game failed to load and recovers on retry', async () => {
+    mocks.list.mockImplementation((gameId) => gameId === 'ats' ? Promise.reject(new Error('offline')) : Promise.resolve([]))
+    let sync
+    function Probe() {
+      sync = useCareerSync()
+      return <span>{sync.failedGames.join(',') || 'tudo certo'}</span>
+    }
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => root.render(<CareerServerProvider><Probe /></CareerServerProvider>))
+    await flush()
+    expect(container.textContent).toBe('ats')
+
+    mocks.list.mockResolvedValue([])
+    await act(async () => { await sync.retry() })
+    expect(container.textContent).toBe('tudo certo')
   })
 })

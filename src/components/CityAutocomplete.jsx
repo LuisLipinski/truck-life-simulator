@@ -29,6 +29,8 @@ export default function CityAutocomplete({ value, onChange, placeholder = 'Digit
 
   function handleKeyDown(event) {
     if (event.key === 'Escape') {
+      // Com a lista aberta, Esc fecha só a lista, não a janela em volta.
+      if (open) event.stopPropagation()
       setOpen(false)
       setActive(-1)
       return
@@ -55,7 +57,7 @@ export default function CityAutocomplete({ value, onChange, placeholder = 'Digit
   }
 
   return (
-    <div className="city-field">
+    <div className="field city-field">
       <label htmlFor={inputId}>{label}</label>
       <div className="react-city-autocomplete">
         <input
@@ -85,7 +87,7 @@ export default function CityAutocomplete({ value, onChange, placeholder = 'Digit
         >▾</button>
         {open && (
           <div className="react-city-results" id={listboxId} role="listbox">
-            <div className="react-city-results-header">{raw ? `${matches.length} cidade(s) encontrada(s)` : 'Todas as cidades'}</div>
+            <div className="react-city-results-header">{raw ? `${matches.length} ${matches.length === 1 ? 'cidade' : 'cidades'}` : 'Todas as cidades'}</div>
             {matches.map((city, index) => (
               <button
                 type="button"
@@ -109,12 +111,12 @@ export default function CityAutocomplete({ value, onChange, placeholder = 'Digit
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActive(matches.length)}
                 onClick={() => choose(raw)}
-              >＋ Adicionar manualmente: “{raw}”</button>
+              >Usar “{raw}” (cidade de mod)</button>
             )}
           </div>
         )}
       </div>
-      <small>{hint || `${(cities || game.cities).length} cidades de ${game.shortName}; pesquise na lista ou informe manualmente uma cidade de mod.`}</small>
+      {hint && <small>{hint}</small>}
     </div>
   )
 }

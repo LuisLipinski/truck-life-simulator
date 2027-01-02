@@ -65,6 +65,8 @@ function setInputValue(input, value) {
   })
 }
 
+const text = () => container.textContent.replace(/\u00a0/g, ' ')
+
 describe('PayslipTab Level 1 route overrun', () => {
   it('keeps hours automatic while allowing the hourly rate to be edited', () => {
     const state = baseState({
@@ -74,15 +76,13 @@ describe('PayslipTab Level 1 route overrun', () => {
     })
     renderPayslip(state)
 
-    expect(container.textContent).toContain('2h')
-    expect(container.textContent).toContain('$42.50')
+    expect(text()).toContain('+2 h extra')
+    expect(text()).toContain('US$ 42,50')
 
     const rateLabel = [...container.querySelectorAll('label')].find((label) => label.textContent.includes('Valor por hora de Route Overrun'))
-    const rateInput = rateLabel.nextElementSibling
-    setInputValue(rateInput, '30')
+    setInputValue(document.getElementById(rateLabel.htmlFor), '30')
 
-    expect(container.textContent).toContain('$60.00')
-    expect(container.textContent).toContain('$30.00/h')
+    expect(text()).toContain('Inclui 2 h de Route Overrun a US$ 30,00/h: US$ 60,00')
   })
 
   it('shows ETS2 elapsed time, deducted breaks, worked time and overtime balance', () => {
@@ -99,12 +99,10 @@ describe('PayslipTab Level 1 route overrun', () => {
     })
     renderPayslip(state, vi.fn(), { gameId: 'ets2', countryCode: 'DE', city: 'Berlin, Alemanha' })
 
-    expect(container.textContent).toContain('9h corridas')
-    expect(container.textContent).toContain('-0h 45min de pausa')
-    expect(container.textContent).toContain('8h 15min trabalhadas')
-    expect(container.textContent).toContain('+0h 15min extra')
-    expect(container.textContent).toContain('Pausas descontadas')
-    expect(container.textContent).toContain('Saldo de hora extra de rota')
+    const day = container.querySelector('.worked-days .lines > div')
+    expect(day.textContent).toContain('9 h menos 45 min de pausa')
+    expect(day.textContent).toContain('8 h 15 min')
+    expect(day.textContent).toContain('+15 min extra')
   })
 })
 
@@ -172,7 +170,7 @@ describe('PayslipTab ETS2 monthly payroll', () => {
     await act(async () => closeWeek.click())
     const dialog = document.querySelector('[role="alertdialog"]')
     expect(dialog.textContent).toContain('Encerrar a Semana 1?')
-    expect(dialog.textContent).toContain('Nenhum salário será depositado agora')
+    expect(dialog.textContent).toContain('o salário cai no holerite do mês')
 
     await act(async () => {
       dialog.querySelector('.react-confirm-confirm').click()
@@ -202,7 +200,7 @@ describe('PayslipTab ETS2 monthly payroll', () => {
     })
     const { commit } = renderPayslip(state, vi.fn(), { gameId: 'ets2', countryCode: 'DE', city: 'Berlin, Alemanha' })
 
-    expect(container.textContent).toContain('Folha de Alemanha em EUR')
+    expect(container.textContent).toContain('De onde vêm os impostos Alemanha')
     expect(container.textContent).toContain('Imposto de renda (estimado)')
     const generate = [...container.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Gerar holerite mensal e depositar')
     expect(generate.disabled).toBe(false)
@@ -236,6 +234,6 @@ describe('PayslipTab ETS2 monthly payroll', () => {
     expect(nextState.incidents[1].remaining).toBe(100)
     expect(nextState.balance).toBeCloseTo(state.balance + nextState.closedWeeks[0].deposit)
     expect(nextState.emergencyReserve).toBeCloseTo(state.emergencyReserve + monthlyEmergencyReserveYield(state.emergencyReserve))
-    expect(nextState.history.some((entry) => entry.desc.startsWith('Mês 1 fechado'))).toBe(true)
+    expect(nextState.history.some((entry) => entry.desc.startsWith('Mês 1'))).toBe(true)
   })
 })

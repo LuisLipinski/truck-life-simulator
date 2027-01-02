@@ -129,10 +129,22 @@ export function downloadExcelTemplate(format = 'xlsx', gameId = 'ats') {
   writeWorkbook(createCareerTemplateRows(gameId), `modelo_carreiras_${game.backupStem}.${format}`, gameId)
 }
 
+// Um arquivo exportado vira uma carreira independente: não leva o vínculo com o servidor.
+const SERVER_CAREER_FIELDS = ['serverBacked', 'serverOnly', 'serverCareerId', 'serverVersion', 'serverSyncStatus', 'serverTripsStatus']
+
+function withoutServerLink(career) {
+  return Object.fromEntries(Object.entries(career).filter(([key]) => !SERVER_CAREER_FIELDS.includes(key)))
+}
+
+function withoutServerTrips(state) {
+  if (!Array.isArray(state?.trips)) return state || {}
+  return { ...state, trips: state.trips.map(({ serverBacked, serverTripId, version, ...trip }) => trip) }
+}
+
 function careerTableRow(career, state, gameId = career?.gameId || 'ats') {
   if (!career) throw new Error('Carreira não encontrada para exportação.')
   const game = getGameForCareer(career, gameId)
-  const safeState = state || {}
+  const safeState = withoutServerTrips(state)
   const balance = safeState.balance ?? career.currentBalance ?? career.initialBalance ?? 0
   const currentLevel = safeState.currentLevel || safeState.careerLevel || career.currentLevel || 1
   return [
@@ -145,7 +157,7 @@ function careerTableRow(career, state, gameId = career?.gameId || 'ats') {
     career.exchangeRate || game.exchangeRate || 1,
     career.exchangeRateAsOf || game.exchangeRateAsOf || '',
     JSON.stringify(career.setupCosts || game.setupCosts || {}), career.createdAt || '',
-    JSON.stringify(career), JSON.stringify(safeState),
+    JSON.stringify(withoutServerLink(career)), JSON.stringify(safeState),
   ]
 }
 
@@ -357,7 +369,7 @@ function prepareCareerTableRow(row, indexes, lineIndex, expectedGameId, sequence
   if (gameId === 'ets2' && !getEts2Currency(currency)) throw new Error(`Arquivo inválido. A moeda “${currency}” da linha ${lineIndex + 1} não é suportada no ETS2.`)
   if (gameId === 'ats' && !getAtsCurrency(currency)) throw new Error(`Arquivo inválido. A moeda “${currency}” da linha ${lineIndex + 1} não é suportada no ATS.`)
 
-  const rawCareer = tableJsonObject(row, indexes, 'careerJson', lineIndex) || {}
+  const rawCareer = withoutServerLink(tableJsonObject(row, indexes, 'careerJson', lineIndex) || {})
   const rawState = tableJsonObject(row, indexes, 'stateJson', lineIndex) || {}
   const sameFinancialProfile = String(rawCareer.city || '').trim() === city
     && String(gameId === 'ets2' ? rawCareer.countryCode : rawCareer.stateCode || '').trim().toUpperCase() === locationCode

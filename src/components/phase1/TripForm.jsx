@@ -1,304 +1,308 @@
 import { useState } from 'react'
 import { formatDistance, formatMoney } from '../../config/games.js'
 import {
+  currentWeekTrips,
   suggestedTripBreakMinutes,
+  tripDistance,
   tripOdometerDistance,
   validPayCategories,
 } from '../../lib/phase1.js'
-import { buildWeeklyDateTimeRange, WEEKDAY_OPTIONS } from '../../lib/tripWeek.js'
+import { buildWeeklyDateTimeRange, formatDuration, formatTripWeekMoment, overlappingTrip, WEEKDAY_OPTIONS } from '../../lib/tripWeek.js'
 import CityAutocomplete from '../CityAutocomplete.jsx'
+import { useConfirm } from '../ConfirmProvider.jsx'
 import { useGame } from '../GameContext.jsx'
 import { useToast } from '../ToastProvider.jsx'
+import { CheckField, Field } from '../ui/Field.jsx'
+import Icon from '../ui/Icon.jsx'
 
-function draftValue(draft, key, fallback = '') {
-  return draft && draft[key] != null ? String(draft[key]) : fallback
-}
+const text = (value) => value == null ? '' : String(value)
+
+const ROUTE_FIELDS = ['origin', 'originCompany', 'destination', 'destinationCompany', 'cargo', 'type', 'payCategory', 'distance']
+const DETAIL_FIELDS = ['originCompany', 'destinationCompany', 'cargo', 'breakMinutes', 'odometerEnd']
 
 function latestRecordedOdometerEnd(trips) {
-  const trip = [...(trips || [])].reverse().find((item) => item?.odometerEnd != null && String(item.odometerEnd).trim() !== '')
-  return trip ? String(trip.odometerEnd) : ''
+  const trip = [...(trips || [])].reverse().find((item) => text(item?.odometerEnd).trim() !== '')
+  return text(trip?.odometerEnd)
+}
+
+function emptyTrip({ truckMake = '', truckModel = '', odometerStart = '' } = {}) {
+  return {
+    departureDay: '', departureTime: '', arrivalDay: '', arrivalTime: '',
+    origin: '', originCompany: '', destination: '', destinationCompany: '',
+    cargo: '', type: 'Loaded', payCategory: 'normal', distance: '', breakMinutes: '',
+    truckMake, truckModel, odometerStart, odometerEnd: '',
+  }
 }
 
 export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefaultTruck }) {
   const game = useGame()
   const toast = useToast()
-  const draft = state.tripDraft || {}
-  const savedTruckMake = String(career?.defaultTruckMake || '')
-  const savedTruckModel = String(career?.defaultTruckModel || '')
-  const lastOdometerEnd = latestRecordedOdometerEnd(state.trips)
-  const [departureDay, setDepartureDay] = useState(() => draftValue(draft, 'departureDay'))
-  const [departureTime, setDepartureTime] = useState(() => draftValue(draft, 'departureTime'))
-  const [arrivalDay, setArrivalDay] = useState(() => draftValue(draft, 'arrivalDay'))
-  const [arrivalTime, setArrivalTime] = useState(() => draftValue(draft, 'arrivalTime'))
-  const [origin, setOrigin] = useState(() => draftValue(draft, 'origin'))
-  const [originCompany, setOriginCompany] = useState(() => draftValue(draft, 'originCompany'))
-  const [destination, setDestination] = useState(() => draftValue(draft, 'destination'))
-  const [destinationCompany, setDestinationCompany] = useState(() => draftValue(draft, 'destinationCompany'))
-  const [cargo, setCargo] = useState(() => draftValue(draft, 'cargo'))
-  const [type, setType] = useState(() => draftValue(draft, 'type', 'Loaded'))
-  const [payCategory, setPayCategory] = useState(() => draftValue(draft, 'payCategory', 'normal'))
-  const [distance, setDistance] = useState(() => draftValue(draft, 'distance'))
-  const [breakMinutes, setBreakMinutes] = useState(() => draftValue(draft, 'breakMinutes'))
-  const [truckMake, setTruckMake] = useState(() => draftValue(draft, 'truckMake', savedTruckMake))
-  const [truckModel, setTruckModel] = useState(() => draftValue(draft, 'truckModel', savedTruckModel))
-  const [keepTruckSaved, setKeepTruckSaved] = useState(() => draft.keepTruckSaved != null
-    ? Boolean(draft.keepTruckSaved)
-    : Boolean(savedTruckMake && savedTruckModel))
-  const [odometerStart, setOdometerStart] = useState(() => draftValue(draft, 'odometerStart', lastOdometerEnd))
-  const [odometerEnd, setOdometerEnd] = useState(() => draftValue(draft, 'odometerEnd'))
+  const confirm = useConfirm()
+  const savedTruckMake = text(career?.defaultTruckMake)
+  const savedTruckModel = text(career?.defaultTruckModel)
+  const hasSavedTruck = Boolean(savedTruckMake && savedTruckModel)
+
+  const [trip, setTrip] = useState(() => {
+    const draft = state.tripDraft || {}
+    const initial = emptyTrip({ truckMake: savedTruckMake, truckModel: savedTruckModel, odometerStart: latestRecordedOdometerEnd(state.trips) })
+    return Object.fromEntries(Object.entries(initial).map(([key, value]) => [key, draft[key] == null ? value : String(draft[key])]))
+  })
+  const [keepTruckSaved, setKeepTruckSaved] = useState(() => state.tripDraft?.keepTruckSaved == null ? hasSavedTruck : Boolean(state.tripDraft.keepTruckSaved))
+  const [detailsOpen, setDetailsOpen] = useState(() => DETAIL_FIELDS.some((key) => text(state.tripDraft?.[key]).trim() !== ''))
   const [submitting, setSubmitting] = useState(false)
   const [savingDraft, setSavingDraft] = useState(false)
 
-  const categories = validPayCategories(state, game.id)
-  const effectiveCategory = type === 'Deadhead' ? 'deadhead' : (categories.includes(payCategory) ? payCategory : 'normal')
-
-  let previewSchedule = null
-  try {
-    previewSchedule = buildWeeklyDateTimeRange(departureDay, departureTime, arrivalDay, arrivalTime)
-  } catch {
-    previewSchedule = null
+  const set = (key) => (valueOrEvent) => {
+    const value = valueOrEvent?.target ? valueOrEvent.target.value : valueOrEvent
+    setTrip((current) => ({ ...current, [key]: value }))
   }
 
-  const breakSuggestion = suggestedTripBreakMinutes(previewSchedule || {}, game)
-  const odometerDistance = tripOdometerDistance({ odometerStart, odometerEnd })
-  const officialDistance = Number(distance)
-  const odometerDifference = odometerDistance == null || !Number.isFinite(officialDistance) || officialDistance <= 0
-    ? null
-    : Math.round((odometerDistance - officialDistance) * 100) / 100
+  const empty = trip.type === 'Deadhead'
+  const categories = validPayCategories(state, game.id)
+  const payCategory = empty ? 'deadhead' : (categories.includes(trip.payCategory) ? trip.payCategory : 'normal')
+  const paidByDistance = state.currentLevel > 1
+  const lastTrip = (state.trips || []).at(-1)
 
-  function currentDraft() {
-    return {
-      week: state.currentWeek,
-      departureDay,
-      departureTime,
-      arrivalDay,
-      arrivalTime,
-      origin,
-      originCompany,
-      destination,
-      destinationCompany,
-      cargo,
-      type,
-      payCategory,
-      distance,
-      breakMinutes,
-      truckMake,
-      truckModel,
-      keepTruckSaved,
-      odometerStart,
-      odometerEnd,
-      savedAt: new Date().toISOString(),
+  let schedule = null
+  try {
+    schedule = buildWeeklyDateTimeRange(trip.departureDay, trip.departureTime, trip.arrivalDay, trip.arrivalTime)
+  } catch {
+    // A mensagem aparece ao enviar; enquanto a pessoa preenche, só não há prévia.
+  }
+  const elapsedMinutes = schedule ? Math.round((new Date(schedule.arrivalAt) - new Date(schedule.departureAt)) / 60000) : 0
+  const distance = Number(trip.distance)
+  const validDistance = Number.isFinite(distance) && distance > 0
+  const averageSpeed = elapsedMinutes > 0 && validDistance ? distance / (elapsedMinutes / 60) : 0
+  const impossible = averageSpeed > game.maxAverageSpeed
+  const breakSuggestion = suggestedTripBreakMinutes(schedule || {}, game)
+  const odometerDistance = tripOdometerDistance(trip)
+  const odometerDifference = odometerDistance == null || !validDistance ? null : Math.round((odometerDistance - distance) * 100) / 100
+
+  function copyLastTrip({ reverse = false } = {}) {
+    const source = {
+      ...Object.fromEntries(ROUTE_FIELDS.map((key) => [key, text(lastTrip[key])])),
+      type: lastTrip.type === 'Deadhead' ? 'Deadhead' : 'Loaded',
+      distance: text(tripDistance(lastTrip)),
     }
+    setTrip((current) => ({
+      ...current,
+      ...source,
+      ...(reverse ? {
+        origin: source.destination,
+        originCompany: source.destinationCompany,
+        destination: source.origin,
+        destinationCompany: source.originCompany,
+        cargo: '',
+      } : {}),
+    }))
   }
 
   async function saveDraft() {
     if (submitting || savingDraft) return
     setSavingDraft(true)
     try {
-      await onSaveDraft(currentDraft())
+      await onSaveDraft({ week: state.currentWeek, ...trip, keepTruckSaved, savedAt: new Date().toISOString() })
     } finally {
       setSavingDraft(false)
     }
   }
 
+  // Devolve a primeira mensagem de erro, ou nada quando a viagem pode ser enviada.
+  function problemWith(pauseMinutes) {
+    if (!schedule) {
+      try {
+        buildWeeklyDateTimeRange(trip.departureDay, trip.departureTime, trip.arrivalDay, trip.arrivalTime)
+      } catch (error) {
+        return error.message
+      }
+      return 'Informe o dia da semana e o horário de saída e chegada.'
+    }
+    if (!trip.origin.trim() || !trip.destination.trim()) return 'Informe cidade de origem e destino.'
+    if (!validDistance) return `Informe uma distância válida em ${game.distanceName}.`
+    if (impossible) {
+      return `${formatDistance(distance, game)} em ${formatDuration(elapsedMinutes)} dá ${Math.round(averageSpeed).toLocaleString('pt-BR')} ${game.distanceUnit}/h de média. Confira os horários e a distância.`
+    }
+    if (keepTruckSaved && (!trip.truckMake.trim() || !trip.truckModel.trim())) return 'Para manter o caminhão salvo, informe a marca e o modelo.'
+    if (trip.odometerEnd.trim() !== '') {
+      if (trip.odometerStart.trim() === '') return 'Informe também o odômetro inicial, ou deixe o final em branco.'
+      const start = Number(trip.odometerStart)
+      const end = Number(trip.odometerEnd)
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < 0) return 'As leituras do odômetro precisam ser números maiores ou iguais a zero.'
+      if (end < start) return 'A leitura final do odômetro não pode ser menor que a inicial.'
+    }
+    if (!Number.isFinite(pauseMinutes) || pauseMinutes >= elapsedMinutes) return 'A pausa precisa ser menor que o tempo entre a saída e a chegada.'
+    return null
+  }
+
+  // Situações possíveis, mas quase sempre digitadas por engano: a pessoa decide.
+  function unusualSituations() {
+    const situations = []
+    const crossing = overlappingTrip(schedule, currentWeekTrips(state))
+    if (crossing) {
+      situations.push({
+        title: 'Duas viagens no mesmo horário?',
+        message: `Esta viagem cruza com ${crossing.origin} → ${crossing.destination}, que sai ${formatTripWeekMoment(crossing.departureDay, crossing.departureTime)} e chega ${formatTripWeekMoment(crossing.arrivalDay, crossing.arrivalTime)}.`,
+      })
+    }
+    if (trip.origin.trim().toLowerCase() === trip.destination.trim().toLowerCase()) {
+      situations.push({
+        title: 'Origem e destino iguais?',
+        message: `A viagem sai de ${trip.origin.trim()} e chega na mesma cidade, com ${formatDistance(distance, game)}.`,
+      })
+    }
+    return situations
+  }
+
   async function submit(event) {
     event.preventDefault()
     if (submitting) return
-
-    let schedule
-    try {
-      schedule = buildWeeklyDateTimeRange(departureDay, departureTime, arrivalDay, arrivalTime)
-    } catch (error) {
-      toast.error(error.message)
-      return
-    }
-
-    if (!schedule) {
-      toast.error('Informe o dia da semana e o horário de saída e chegada.')
-      return
-    }
-
-    const distanceValue = Number(distance)
-    const start = new Date(schedule.departureAt)
-    const end = new Date(schedule.arrivalAt)
-
-    if (!origin.trim() || !destination.trim()) {
-      toast.error('Informe cidade de origem e destino.')
-      return
-    }
-    if (!Number.isFinite(distanceValue) || distanceValue <= 0) {
-      toast.error(`Informe uma distância válida em ${game.distanceName}.`)
-      return
-    }
-
-    const truckMakeValue = truckMake.trim()
-    const truckModelValue = truckModel.trim()
-    if (keepTruckSaved && (!truckMakeValue || !truckModelValue)) {
-      toast.error('Para manter o caminhão salvo, informe a marca e o modelo.')
-      return
-    }
-
-    const hasOdometerStart = String(odometerStart).trim() !== ''
-    const hasOdometerEnd = String(odometerEnd).trim() !== ''
-    if (hasOdometerStart !== hasOdometerEnd) {
-      toast.error('Para comparar o odômetro, informe as leituras inicial e final.')
-      return
-    }
-    if (hasOdometerStart) {
-      const startValue = Number(odometerStart)
-      const endValue = Number(odometerEnd)
-      if (!Number.isFinite(startValue) || !Number.isFinite(endValue) || startValue < 0 || endValue < 0) {
-        toast.error('As leituras do odômetro precisam ser números maiores ou iguais a zero.')
-        return
-      }
-      if (endValue < startValue) {
-        toast.error('A leitura final do odômetro não pode ser menor que a inicial.')
-        return
-      }
-    }
-
-    const elapsedMinutes = Math.round((end - start) / 60000)
-    const pauseValue = game.id === 'ets2' && breakMinutes === ''
+    const pauseMinutes = game.id === 'ets2' && trip.breakMinutes === ''
       ? breakSuggestion
-      : Math.max(0, Number(breakMinutes) || 0)
-    if (!Number.isFinite(pauseValue) || pauseValue >= elapsedMinutes) {
-      toast.error('A pausa precisa ser menor que o tempo total entre a saída e a chegada.')
+      : Math.max(0, Number(trip.breakMinutes) || 0)
+    const problem = problemWith(pauseMinutes)
+    if (problem) {
+      toast.error(problem)
       return
     }
+    for (const situation of unusualSituations()) {
+      const accepted = await confirm({ ...situation, confirmLabel: 'Registrar mesmo assim', tone: 'warning' })
+      if (!accepted) return
+    }
 
-    const trip = {
+    const truckMake = trip.truckMake.trim()
+    const truckModel = trip.truckModel.trim()
+    const hasOdometer = trip.odometerEnd.trim() !== ''
+    const record = {
       id: Date.now(),
       week: state.currentWeek,
-      departureDay,
-      departureTime,
-      arrivalDay,
-      arrivalTime,
+      departureDay: trip.departureDay,
+      departureTime: trip.departureTime,
+      arrivalDay: trip.arrivalDay,
+      arrivalTime: trip.arrivalTime,
       departureAt: schedule.departureAt,
       arrivalAt: schedule.arrivalAt,
-      origin: origin.trim(),
-      originCompany: originCompany.trim(),
-      destination: destination.trim(),
-      destinationCompany: destinationCompany.trim(),
-      cargo: type === 'Deadhead' ? '' : cargo.trim(),
-      type,
-      payCategory: effectiveCategory,
+      origin: trip.origin.trim(),
+      originCompany: trip.originCompany.trim(),
+      destination: trip.destination.trim(),
+      destinationCompany: trip.destinationCompany.trim(),
+      cargo: empty ? '' : trip.cargo.trim(),
+      type: trip.type,
+      payCategory,
       source: 'MANUAL',
-      ...(truckMakeValue ? { truckMake: truckMakeValue } : {}),
-      ...(truckModelValue ? { truckModel: truckModelValue } : {}),
-      ...(hasOdometerStart ? { odometerStart: Number(odometerStart), odometerEnd: Number(odometerEnd) } : {}),
-      ...(game.id === 'ets2' ? { breakMinutes: Math.round(pauseValue) } : {}),
-      [game.distanceField]: distanceValue,
+      ...(truckMake ? { truckMake } : {}),
+      ...(truckModel ? { truckModel } : {}),
+      ...(hasOdometer ? { odometerStart: Number(trip.odometerStart), odometerEnd: Number(trip.odometerEnd) } : {}),
+      ...(game.id === 'ets2' ? { breakMinutes: Math.round(pauseMinutes) } : {}),
+      [game.distanceField]: distance,
       createdAt: new Date().toISOString(),
     }
 
     setSubmitting(true)
     let saved = false
     try {
-      saved = (await onAdd(trip)) !== false
-      if (saved && keepTruckSaved) await onSaveDefaultTruck({ truckMake: truckMakeValue, truckModel: truckModelValue })
+      saved = (await onAdd(record)) !== false
+      if (saved && keepTruckSaved) await onSaveDefaultTruck({ truckMake, truckModel })
     } finally {
       setSubmitting(false)
     }
     if (!saved) return
 
-    setDepartureDay('')
-    setDepartureTime('')
-    setArrivalDay('')
-    setArrivalTime('')
-    setOrigin('')
-    setOriginCompany('')
-    setDestination('')
-    setDestinationCompany('')
-    setCargo('')
-    setDistance('')
-    setBreakMinutes('')
-    setTruckMake(keepTruckSaved ? truckMakeValue : savedTruckMake)
-    setTruckModel(keepTruckSaved ? truckModelValue : savedTruckModel)
-    setKeepTruckSaved(keepTruckSaved || Boolean(savedTruckMake && savedTruckModel))
-    setOdometerStart(hasOdometerEnd ? String(Number(odometerEnd)) : '')
-    setOdometerEnd('')
+    setTrip(emptyTrip({
+      truckMake: keepTruckSaved ? truckMake : savedTruckMake,
+      truckModel: keepTruckSaved ? truckModel : savedTruckModel,
+      odometerStart: hasOdometer ? String(Number(trip.odometerEnd)) : trip.odometerStart,
+    }))
+    setKeepTruckSaved(keepTruckSaved || hasSavedTruck)
+    setDetailsOpen(false)
   }
 
   const weekdayOptions = <>
-    <option value="">Selecione</option>
+    <option value="">Escolha</option>
     {WEEKDAY_OPTIONS.map((day) => <option key={day.value} value={day.value}>{day.label}</option>)}
   </>
 
   return (
     <form className="panel trip-form" data-tour="trip-form" onSubmit={submit}>
-      <div className="section-heading compact-heading">
-        <span className="eyebrow">Semana {state.currentWeek}</span>
+      <header className="panel-heading">
         <h2>Registrar viagem</h2>
-        <p>{career?.serverBacked ? 'A semana operacional é definida pelo servidor. Informe somente o dia da semana e os horários exibidos no jogo.' : 'O ATS não possui calendário: registre o dia da semana e o horário exibido no jogo.'}</p>
-      </div>
+        <p>Semana {state.currentWeek}. Use o dia da semana e a hora que aparecem no {game.shortName}.</p>
+      </header>
 
-      <div className="two-columns">
-        <div>
-          <label>Dia da saída</label>
-          <select value={departureDay} onChange={(event) => setDepartureDay(event.target.value)} required disabled={submitting}>{weekdayOptions}</select>
+      {lastTrip && (
+        <div className="button-row trip-shortcuts">
+          <button className="button secondary compact" type="button" disabled={submitting} onClick={() => copyLastTrip()}><Icon name="repeat" />Repetir a última</button>
+          <button className="button secondary compact" type="button" disabled={submitting} onClick={() => copyLastTrip({ reverse: true })}><Icon name="swap" />Fazer a volta</button>
         </div>
-        <div>
-          <label>Horário de saída</label>
-          <input type="time" value={departureTime} onChange={(event) => setDepartureTime(event.target.value)} required disabled={submitting} />
-        </div>
-      </div>
-      <div className="two-columns">
-        <div>
-          <label>Dia da chegada</label>
-          <select value={arrivalDay} onChange={(event) => setArrivalDay(event.target.value)} required disabled={submitting}>{weekdayOptions}</select>
-        </div>
-        <div>
-          <label>Horário de chegada</label>
-          <input type="time" value={arrivalTime} onChange={(event) => setArrivalTime(event.target.value)} required disabled={submitting} />
-        </div>
-      </div>
+      )}
 
-      <div className="two-columns">
-        <CityAutocomplete value={origin} onChange={setOrigin} label="Cidade de origem" required disabled={submitting} />
-        <div><label>Filial / empresa de origem</label><input value={originCompany} onChange={(event) => setOriginCompany(event.target.value)} placeholder={`Ex.: ${game.companyPlaceholder}`} disabled={submitting} /></div>
-      </div>
-      <div className="two-columns">
-        <CityAutocomplete value={destination} onChange={setDestination} label="Cidade de destino" required disabled={submitting} />
-        <div><label>Empresa de destino</label><input value={destinationCompany} onChange={(event) => setDestinationCompany(event.target.value)} placeholder="Cliente ou filial" disabled={submitting} /></div>
-      </div>
-      <div className="two-columns">
-        <div><label>Tipo</label><select value={type} onChange={(event) => setType(event.target.value)} disabled={submitting}><option value="Loaded">{game.tripTypes.loaded}</option><option value="Deadhead">{game.tripTypes.deadhead}</option></select></div>
-        <div><label>Categoria de pagamento</label><select value={effectiveCategory} disabled={submitting || type === 'Deadhead' || state.currentLevel <= 1} onChange={(event) => setPayCategory(event.target.value)}>{(type === 'Deadhead' ? ['deadhead'] : categories).map((category) => <option value={category} key={category}>{game.payLabels[category]} — {formatMoney(game.payRates[category], game)}/{game.distanceUnit}</option>)}</select></div>
-      </div>
-      <div className="two-columns">
-        <div><label>Carga</label><input value={cargo} disabled={submitting || type === 'Deadhead'} onChange={(event) => setCargo(event.target.value)} placeholder={type === 'Deadhead' ? 'Viagem vazia' : 'Ex.: alimentos, equipamentos'} /></div>
-        <div><label>{game.distanceName[0].toUpperCase() + game.distanceName.slice(1)}</label><input type="number" min="1" step="1" value={distance} onChange={(event) => setDistance(event.target.value)} required disabled={submitting} /></div>
-      </div>
-      <div className="two-columns">
-        <div><label htmlFor="trip-truck-make">Marca do caminhão (opcional)</label><input id="trip-truck-make" name="truckMake" value={truckMake} onChange={(event) => setTruckMake(event.target.value)} placeholder="Ex.: Volvo, Scania, Kenworth" disabled={submitting} /></div>
-        <div><label htmlFor="trip-truck-model">Modelo do caminhão (opcional)</label><input id="trip-truck-model" name="truckModel" value={truckModel} onChange={(event) => setTruckModel(event.target.value)} placeholder="Aceita modelos e caminhões de mods" disabled={submitting} /></div>
-      </div>
-      <label className="tutorial-opt-in">
-        <input name="keepTruckSaved" type="checkbox" checked={keepTruckSaved} onChange={(event) => setKeepTruckSaved(event.target.checked)} disabled={submitting} />
-        <span><strong>Manter este caminhão salvo para as próximas viagens</strong><small>{savedTruckMake || savedTruckModel ? 'Desmarque se estiver usando outro caminhão apenas nesta viagem; o caminhão padrão atual continuará salvo.' : 'Ao enviar a viagem, marca e modelo passam a ser preenchidos automaticamente nos próximos registros.'}</small></span>
-      </label>
-      <div className="two-columns">
-        <div><label htmlFor="trip-odometer-start">Odômetro inicial ({game.distanceUnit}, opcional)</label><input id="trip-odometer-start" name="odometerStart" type="number" min="0" step="0.1" value={odometerStart} onChange={(event) => setOdometerStart(event.target.value)} disabled={submitting} /></div>
-        <div><label htmlFor="trip-odometer-end">Odômetro final ({game.distanceUnit}, opcional)</label><input id="trip-odometer-end" name="odometerEnd" type="number" min="0" step="0.1" value={odometerEnd} onChange={(event) => setOdometerEnd(event.target.value)} disabled={submitting} /></div>
-      </div>
-      <small className="trip-field-help">Quando você informar o odômetro final, essa leitura será usada automaticamente como odômetro inicial da próxima viagem. As leituras servem para conferência; a distância informada acima continua sendo o valor oficial da viagem.</small>
-      {odometerDistance != null && <div className={`odometer-comparison${odometerDifference ? ' has-difference' : ''}`} role="status">
-        <strong>Odômetro: {formatDistance(odometerDistance, game)}</strong>
-        <span>{odometerDifference == null
-          ? 'Preencha a distância oficial para concluir a comparação.'
-          : odometerDifference === 0
-            ? 'A leitura coincide com a distância oficial informada.'
-            : `${formatDistance(Math.abs(odometerDifference), game)} ${odometerDifference > 0 ? 'acima' : 'abaixo'} da distância oficial. Nenhum valor foi substituído.`}</span>
-      </div>}
-      {game.id === 'ets2' && <div>
-        <label>Pausa não trabalhada dentro da viagem (minutos)</label>
-        <input type="number" min="0" step="15" value={breakMinutes} onChange={(event) => setBreakMinutes(event.target.value)} placeholder={String(breakSuggestion)} disabled={submitting} />
-        <small>Deixe vazio para aplicar a sugestão de {breakSuggestion} min conforme a duração registrada. Ajuste se a pausa real foi diferente. Intervalos entre duas viagens já ficam fora das horas trabalhadas.</small>
-      </div>}
+      <fieldset className="trip-fields" disabled={submitting}>
+        <div className="trip-stop">
+          <CityAutocomplete value={trip.origin} onChange={set('origin')} label="Saída de" placeholder="Cidade de origem" required />
+          <Field label="Dia da saída"><select value={trip.departureDay} onChange={set('departureDay')} required>{weekdayOptions}</select></Field>
+          <Field label="Hora"><input type="time" value={trip.departureTime} onChange={set('departureTime')} required /></Field>
+        </div>
+        <div className="trip-stop">
+          <CityAutocomplete value={trip.destination} onChange={set('destination')} label="Chegada em" placeholder="Cidade de destino" required />
+          <Field label="Dia da chegada"><select value={trip.arrivalDay} onChange={set('arrivalDay')} required>{weekdayOptions}</select></Field>
+          <Field label="Hora"><input type="time" value={trip.arrivalTime} onChange={set('arrivalTime')} required /></Field>
+        </div>
+        <div className="field-grid">
+          <Field label={`Distância em ${game.distanceName}`}><input type="number" inputMode="numeric" min="1" step="1" value={trip.distance} onChange={set('distance')} required /></Field>
+          <Field label="Tipo de viagem">
+            <select value={trip.type} onChange={set('type')}><option value="Loaded">{game.tripTypes.loaded}</option><option value="Deadhead">{game.tripTypes.deadhead}</option></select>
+          </Field>
+          {paidByDistance && (
+            <Field label="Categoria de pagamento">
+              <select value={payCategory} disabled={empty} onChange={set('payCategory')}>{(empty ? ['deadhead'] : categories).map((category) => <option value={category} key={category}>{game.payLabels[category]}: {formatMoney(game.payRates[category], game)}/{game.distanceUnit}</option>)}</select>
+            </Field>
+          )}
+        </div>
 
-      {state.tripDraft && <small className="trip-field-help">Há um rascunho salvo para esta viagem. Salvar novamente atualiza o mesmo rascunho; enviar a viagem o remove.</small>}
-      <button className="button secondary submit-button" type="button" onClick={saveDraft} disabled={submitting || savingDraft}>{savingDraft ? 'Salvando...' : 'Salvar rascunho'}</button>
-      <button className="button primary submit-button" type="submit" disabled={submitting || savingDraft}>{submitting ? 'Enviando...' : 'Enviar viagem'}</button>
+        <p className={`trip-preview${impossible ? ' negative' : ''}`} aria-live="polite">
+          {averageSpeed > 0
+            ? <>{formatDuration(elapsedMinutes)} de viagem, média de {Math.round(averageSpeed).toLocaleString('pt-BR')} {game.distanceUnit}/h.{impossible && ' Não é possível: confira os horários e a distância.'}{game.id === 'ets2' && !impossible && trip.breakMinutes === '' && breakSuggestion > 0 && ` Pausa considerada: ${breakSuggestion} min.`}</>
+            : 'Preencha horários e distância para conferir a média.'}
+        </p>
+
+        <details className="disclosure" open={detailsOpen} onToggle={(event) => setDetailsOpen(event.currentTarget.open)}>
+          <summary>Mais detalhes <small>carga, empresas, caminhão, odômetro{game.id === 'ets2' ? ', pausa' : ''}</small></summary>
+          <div className="disclosure-body">
+            <div className="field-grid">
+              <Field label="Carga"><input value={trip.cargo} disabled={empty} onChange={set('cargo')} placeholder={empty ? 'Viagem sem carga' : 'Ex.: alimentos'} /></Field>
+              {game.id === 'ets2' && (
+                <Field label="Pausa em minutos" hint={`Em branco, vale a sugestão de ${breakSuggestion} min. O tempo entre duas viagens já não conta.`}>
+                  <input type="number" min="0" step="15" value={trip.breakMinutes} onChange={set('breakMinutes')} placeholder={String(breakSuggestion)} />
+                </Field>
+              )}
+              <Field label="Empresa de origem"><input value={trip.originCompany} onChange={set('originCompany')} placeholder={`Ex.: ${game.companyPlaceholder}`} /></Field>
+              <Field label="Empresa de destino"><input value={trip.destinationCompany} onChange={set('destinationCompany')} placeholder="Cliente ou filial" /></Field>
+              <Field label="Marca do caminhão"><input name="truckMake" value={trip.truckMake} onChange={set('truckMake')} placeholder="Ex.: Volvo, Scania, Kenworth" /></Field>
+              <Field label="Modelo do caminhão"><input name="truckModel" value={trip.truckModel} onChange={set('truckModel')} placeholder="Vale caminhão de mod" /></Field>
+            </div>
+            <CheckField name="keepTruckSaved" checked={keepTruckSaved} onChange={(event) => setKeepTruckSaved(event.target.checked)} label="Usar este caminhão nas próximas viagens" hint={hasSavedTruck ? 'Desmarque se for só nesta viagem; o caminhão salvo continua o mesmo.' : null} />
+            <div className="field-grid">
+              <Field label={`Odômetro inicial (${game.distanceUnit})`}><input name="odometerStart" type="number" min="0" step="0.1" value={trip.odometerStart} onChange={set('odometerStart')} /></Field>
+              <Field label={`Odômetro final (${game.distanceUnit})`} hint="Serve só para conferência e vira o inicial da próxima viagem."><input name="odometerEnd" type="number" min="0" step="0.1" value={trip.odometerEnd} onChange={set('odometerEnd')} /></Field>
+            </div>
+            {odometerDistance != null && (
+              <div className={`note${odometerDifference ? ' warning' : ''}`} role="status">
+                <strong>Odômetro: {formatDistance(odometerDistance, game)}</strong>
+                <p>{odometerDifference == null
+                  ? 'Preencha a distância para comparar.'
+                  : odometerDifference === 0
+                    ? 'Bate com a distância informada.'
+                    : `${formatDistance(Math.abs(odometerDifference), game)} ${odometerDifference > 0 ? 'acima' : 'abaixo'} da distância oficial. Vale o que você digitou.`}</p>
+              </div>
+            )}
+          </div>
+        </details>
+      </fieldset>
+
+      {state.tripDraft && <p className="form-hint">Há um rascunho salvo para esta viagem. Ele some quando você enviar.</p>}
+      <div className="button-row form-actions">
+        <button className="button primary" type="submit" disabled={submitting || savingDraft}>{submitting ? 'Enviando…' : 'Enviar viagem'}</button>
+        <button className="button secondary" type="button" onClick={saveDraft} disabled={submitting || savingDraft}>{savingDraft ? 'Salvando…' : 'Salvar rascunho'}</button>
+      </div>
     </form>
   )
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ApiProblemError, authApi } from '../../lib/authApi.js'
+import SlowServerNote from '../ui/SlowServerNote.jsx'
 import { useAuth } from './AuthProvider.jsx'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -9,30 +10,12 @@ function HashLink({ to, className = '', children }) {
   return <a className={className} href={`#${to}`}>{children}</a>
 }
 
-function AuthLayout({ eyebrow, title, description, children }) {
+function AuthLayout({ title, description, children }) {
   return (
-    <main className="auth-shell">
-      <section className="auth-brand-panel" aria-label="Truck Life Simulator">
-        <HashLink className="auth-back-link" to="/">← Voltar ao simulador</HashLink>
-        <div className="auth-brand-copy">
-          <span className="eyebrow">Truck Life Simulator</span>
-          <h1>Sua carreira, em qualquer estrada.</h1>
-          <p>Crie sua conta para preparar a sincronização das carreiras de ATS e ETS2 sem apagar os dados que já estão neste dispositivo.</p>
-          <ul className="auth-trust-list">
-            <li><span aria-hidden="true">✓</span> Senha protegida e nunca exibida nos registros</li>
-            <li><span aria-hidden="true">✓</span> Token de acesso nunca salvo no armazenamento local</li>
-            <li><span aria-hidden="true">✓</span> Seus dados locais continuam preservados durante a transição</li>
-          </ul>
-        </div>
-        <small>ATS e ETS2 continuam com carreiras e regras independentes.</small>
-      </section>
-
-      <section className="auth-form-panel">
-        <div className="auth-form-heading">
-          <span className="eyebrow">{eyebrow}</span>
-          <h2>{title}</h2>
-          <p>{description}</p>
-        </div>
+    <main className="page-shell auth-shell">
+      <HashLink className="back-link" to="/">← Início</HashLink>
+      <section className="panel auth-panel">
+        <header className="panel-heading"><h1>{title}</h1><p>{description}</p></header>
         {children}
       </section>
     </main>
@@ -42,16 +25,9 @@ function AuthLayout({ eyebrow, title, description, children }) {
 function Feedback({ feedback }) {
   if (!feedback) return null
   return (
-    <div
-      className={`auth-feedback auth-feedback-${feedback.type}`}
-      role={feedback.type === 'error' ? 'alert' : 'status'}
-      aria-live={feedback.type === 'error' ? 'assertive' : 'polite'}
-    >
-      <span className="auth-feedback-icon" aria-hidden="true">{feedback.type === 'success' ? '✓' : feedback.type === 'error' ? '!' : 'i'}</span>
-      <div>
-        <strong>{feedback.title}</strong>
-        <p>{feedback.message}</p>
-      </div>
+    <div className={`note ${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'}>
+      <strong>{feedback.title}</strong>
+      <p>{feedback.message}</p>
     </div>
   )
 }
@@ -60,9 +36,9 @@ function PasswordField({ id, label, value, onChange, autoComplete, help, disable
   const [visible, setVisible] = useState(false)
   const helpId = help ? `${id}-help` : undefined
   return (
-    <div className="auth-field">
+    <div className="field">
       <label htmlFor={id}>{label}</label>
-      <div className="auth-password-control">
+      <div className="password-control">
         <input
           id={id}
           type={visible ? 'text' : 'password'}
@@ -98,7 +74,7 @@ export function authErrorFeedback(error, action) {
     return {
       type: 'error',
       title: 'Serviço temporariamente indisponível',
-      message: 'Não foi possível falar com a API. Seus dados digitados foram mantidos; tente novamente em instantes.',
+      message: 'O servidor não respondeu. Seus dados digitados foram mantidos; tente de novo em instantes.',
     }
   }
   if (problem.status === 429) {
@@ -120,7 +96,7 @@ export function authErrorFeedback(error, action) {
     return { type: 'error', title: 'Não foi possível entrar', message: 'E-mail ou senha inválidos.' }
   }
   if ((action === 'forgot-password' || action === 'reset-password') && (problem.status === 404 || problem.status === 405)) {
-    return { type: 'error', title: 'Recuperação ainda em ativação', message: 'Este fluxo está preparado no aplicativo e será liberado assim que a API concluir a recuperação de senha.' }
+    return { type: 'error', title: 'Recuperação de senha indisponível', message: 'Ainda não dá para criar outra senha por aqui. Se você lembrar a atual, entre e troque em Minha conta.' }
   }
   if (problem.status === 400 || problem.code === 'VALIDATION_FAILED') {
     return { type: 'error', title: 'Revise os dados', message: 'Um ou mais campos não foram aceitos. Confira as informações e tente novamente.' }
@@ -153,7 +129,7 @@ export function LoginPage({ params }) {
   const [feedback, setFeedback] = useState(() => registered ? {
     type: 'success',
     title: 'Conta criada',
-    message: 'Cadastro concluído. Entre com o e-mail e a senha que você acabou de cadastrar.',
+    message: 'Entre com o e-mail e a senha que você acabou de cadastrar.',
   } : null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -168,8 +144,7 @@ export function LoginPage({ params }) {
     try {
       await auth.login({ email: email.trim(), password })
       setPassword('')
-      setFeedback({ type: 'success', title: 'Login realizado', message: 'Sua sessão foi criada com segurança.' })
-      const destination = safeReturnTo(params?.get('returnTo')) || '/account'
+      const destination = safeReturnTo(params?.get('returnTo')) || '/'
       window.location.hash = `#${destination}`
     } catch (error) {
       setFeedback(authErrorFeedback(error, 'login'))
@@ -179,37 +154,59 @@ export function LoginPage({ params }) {
   }
 
   return (
-    <AuthLayout eyebrow="Acessar conta" title="Entre para continuar" description="Use o mesmo e-mail cadastrado para acessar sua carreira.">
+    <AuthLayout title="Entrar" description="Suas carreiras da conta abrem em qualquer aparelho.">
       <Feedback feedback={feedback} />
-      <form className="auth-form" onSubmit={submit} noValidate>
-        <div className="auth-field">
+      <form className="stack-form" onSubmit={submit} noValidate>
+        <div className="field">
           <label htmlFor="login-email">E-mail</label>
           <input id="login-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" inputMode="email" maxLength="320" required disabled={submitting} placeholder="voce@exemplo.com" />
         </div>
         <PasswordField id="login-password" label="Senha" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" disabled={submitting} />
-        <div className="auth-form-links"><HashLink to="/forgot-password">Esqueci minha senha</HashLink></div>
-        <button className="button primary auth-submit" type="submit" disabled={submitting}>{submitting ? 'Entrando…' : 'Entrar'}</button>
+        <div className="form-hint"><HashLink to="/forgot-password">Esqueci minha senha</HashLink></div>
+        <button className="button primary" type="submit" disabled={submitting}>{submitting ? 'Entrando…' : 'Entrar'}</button>
+        <SlowServerNote active={submitting} />
       </form>
       {feedback?.title === 'E-mail ainda não verificado' && <HashLink className="auth-inline-cta" to={`/verify-email?email=${encodeURIComponent(email.trim())}`}>Verificar ou reenviar e-mail</HashLink>}
-      <p className="auth-switch">Ainda não tem uma conta? <HashLink to="/register">Criar conta</HashLink></p>
+      <p className="auth-switch">Ainda não tem conta? <HashLink to="/register">Criar conta</HashLink></p>
     </AuthLayout>
   )
 }
 
 export function RegisterPage() {
+  const auth = useAuth()
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [feedback, setFeedback] = useState(null)
+  const [alreadyRegistered, setAlreadyRegistered] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+
+  // Por segurança, a API responde igual para e-mail novo ou repetido. Entrar logo em seguida mostra qual dos dois foi.
+  async function enterNewAccount(cleanEmail) {
+    try {
+      await auth.login({ email: cleanEmail, password })
+      window.location.hash = '#/'
+    } catch (error) {
+      if (error?.code === 'EMAIL_NOT_VERIFIED') {
+        window.location.hash = `#/verify-email?email=${encodeURIComponent(cleanEmail)}`
+      } else if (error?.code === 'INVALID_CREDENTIALS' || error?.status === 401) {
+        setAlreadyRegistered(true)
+        setFeedback({ type: 'error', title: 'Este e-mail já tem conta', message: 'A senha digitada é diferente da que está cadastrada. Entre com a senha antiga ou use outro e-mail.' })
+      } else {
+        window.location.hash = `#/login?registered=1&email=${encodeURIComponent(cleanEmail)}`
+      }
+    }
+  }
 
   async function submit(event) {
     event.preventDefault()
     setFeedback(null)
+    setAlreadyRegistered(false)
     const cleanName = displayName.trim()
+    const cleanEmail = email.trim()
     if (cleanName.length < 2 || cleanName.length > 120 || !validateEmail(email)) {
-      setFeedback({ type: 'error', title: 'Revise os dados', message: 'Informe um nome entre 2 e 120 caracteres e um e-mail válido.' })
+      setFeedback({ type: 'error', title: 'Revise os dados', message: 'Informe um nome com pelo menos 2 letras e um e-mail válido.' })
       return
     }
     const passwordError = validatePassword(password, confirmation)
@@ -219,16 +216,8 @@ export function RegisterPage() {
     }
     setSubmitting(true)
     try {
-      const cleanEmail = email.trim()
       await authApi.register({ displayName: cleanName, email: cleanEmail, password })
-      setPassword('')
-      setConfirmation('')
-      setFeedback({
-        type: 'success',
-        title: 'Solicitação recebida',
-        message: 'Cadastro concluído. Redirecionando para o login.',
-      })
-      window.location.hash = `#/login?registered=1&email=${encodeURIComponent(cleanEmail)}`
+      await enterNewAccount(cleanEmail)
     } catch (error) {
       setFeedback(authErrorFeedback(error, 'register'))
     } finally {
@@ -237,22 +226,24 @@ export function RegisterPage() {
   }
 
   return (
-    <AuthLayout eyebrow="Nova conta" title="Comece sua jornada" description="Sua conta será criada como Free e poderá receber suas carreiras locais em uma etapa posterior.">
+    <AuthLayout title="Criar conta" description="É grátis. As carreiras ficam salvas no servidor, e as deste navegador podem ir junto depois.">
       <Feedback feedback={feedback} />
-      <form className="auth-form" onSubmit={submit} noValidate>
-        <div className="auth-field">
+      <form className="stack-form" onSubmit={submit} noValidate>
+        <div className="field">
           <label htmlFor="register-name">Como quer ser chamado</label>
           <input id="register-name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" minLength="2" maxLength="120" required disabled={submitting} placeholder="Ex.: Rafael Silva" />
         </div>
-        <div className="auth-field">
+        <div className="field">
           <label htmlFor="register-email">E-mail</label>
           <input id="register-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" inputMode="email" maxLength="320" required disabled={submitting} placeholder="voce@exemplo.com" />
         </div>
-        <PasswordField id="register-password" label="Senha" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" disabled={submitting} help="Use entre 12 e 128 caracteres. Espaços, colagem e caracteres Unicode são permitidos." />
+        <PasswordField id="register-password" label="Senha" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" disabled={submitting} help="No mínimo 12 caracteres. Uma frase com espaços funciona bem." />
         <PasswordField id="register-confirmation" label="Confirmar senha" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="new-password" disabled={submitting} />
-        <button className="button primary auth-submit" type="submit" disabled={submitting}>{submitting ? 'Criando conta…' : 'Criar conta'}</button>
+        <button className="button primary" type="submit" disabled={submitting}>{submitting ? 'Criando conta…' : 'Criar conta'}</button>
+        <SlowServerNote active={submitting} />
       </form>
-      <p className="auth-switch">Já possui uma conta? <HashLink to="/login">Entrar</HashLink></p>
+      {alreadyRegistered && <HashLink className="button secondary" to={`/login?email=${encodeURIComponent(email.trim())}`}>Entrar com este e-mail</HashLink>}
+      <p className="auth-switch">Já tem conta? <HashLink to="/login">Entrar</HashLink></p>
     </AuthLayout>
   )
 }
@@ -277,7 +268,7 @@ export function VerifyEmailPage({ params }) {
     try {
       await authApi.verifyEmail(token.trim())
       setToken('')
-      setFeedback({ type: 'success', title: 'E-mail verificado', message: 'Sua conta está pronta para receber um login.' })
+      setFeedback({ type: 'success', title: 'E-mail verificado', message: 'Sua conta está pronta. Já dá para entrar.' })
     } catch (error) {
       setFeedback(authErrorFeedback(error, 'verify-email'))
     } finally {
@@ -304,29 +295,29 @@ export function VerifyEmailPage({ params }) {
   }
 
   return (
-    <AuthLayout eyebrow="Verificação" title="Confirme seu e-mail" description="Use o link recebido para ativar a conta. O código é usado uma única vez.">
+    <AuthLayout title="Confirmar o e-mail" description="Abra o link que enviamos para você. Ele funciona uma vez só.">
       <Feedback feedback={feedback} />
-      <form className="auth-form" onSubmit={verify} noValidate>
+      <form className="stack-form" onSubmit={verify} noValidate>
         {linkToken ? (
-          <div className="auth-token-ready"><span aria-hidden="true">✓</span><div><strong>Código recebido pelo link</strong><small>Confirme abaixo para concluir a verificação com segurança.</small></div></div>
+          <p>O código já veio pelo link. Falta só confirmar.</p>
         ) : (
-          <div className="auth-field">
+          <div className="field">
             <label htmlFor="verification-token">Código de verificação</label>
             <input id="verification-token" type="password" value={token} onChange={(event) => setToken(event.target.value)} autoComplete="off" minLength="43" maxLength="43" required disabled={submitting} />
           </div>
         )}
-        <button className="button primary auth-submit" type="submit" disabled={submitting}>{submitting ? 'Verificando…' : 'Verificar e-mail'}</button>
+        <button className="button primary" type="submit" disabled={submitting}>{submitting ? 'Verificando…' : 'Verificar e-mail'}</button>
       </form>
-      {feedback?.type === 'success' && <HashLink className="button success auth-continue" to="/login">Entrar na conta</HashLink>}
+      {feedback?.type === 'success' && <HashLink className="button primary" to="/login">Entrar na conta</HashLink>}
 
-      <div className="auth-divider"><span>Não recebeu?</span></div>
+      <h2>Não recebeu a mensagem?</h2>
       <Feedback feedback={resendFeedback} />
-      <form className="auth-form auth-secondary-form" onSubmit={resend} noValidate>
-        <div className="auth-field">
+      <form className="stack-form auth-secondary-form" onSubmit={resend} noValidate>
+        <div className="field">
           <label htmlFor="resend-email">E-mail do cadastro</label>
           <input id="resend-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" inputMode="email" maxLength="320" required disabled={resending} placeholder="voce@exemplo.com" />
         </div>
-        <button className="button secondary auth-submit" type="submit" disabled={resending}>{resending ? 'Solicitando…' : 'Reenviar verificação'}</button>
+        <button className="button secondary" type="submit" disabled={resending}>{resending ? 'Solicitando…' : 'Reenviar verificação'}</button>
       </form>
       <p className="auth-switch"><HashLink to="/login">Voltar para o login</HashLink></p>
     </AuthLayout>
@@ -357,14 +348,14 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <AuthLayout eyebrow="Recuperar acesso" title="Esqueceu sua senha?" description="Informe o e-mail da conta. A resposta será sempre neutra para proteger seus dados.">
+    <AuthLayout title="Esqueceu sua senha?" description="Enviamos um link para você criar outra.">
       <Feedback feedback={feedback} />
-      <form className="auth-form" onSubmit={submit} noValidate>
-        <div className="auth-field">
+      <form className="stack-form" onSubmit={submit} noValidate>
+        <div className="field">
           <label htmlFor="forgot-email">E-mail</label>
           <input id="forgot-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" inputMode="email" maxLength="320" required disabled={submitting} placeholder="voce@exemplo.com" />
         </div>
-        <button className="button primary auth-submit" type="submit" disabled={submitting}>{submitting ? 'Enviando…' : 'Enviar instruções'}</button>
+        <button className="button primary" type="submit" disabled={submitting}>{submitting ? 'Enviando…' : 'Enviar instruções'}</button>
       </form>
       <p className="auth-switch"><HashLink to="/login">Voltar para o login</HashLink></p>
     </AuthLayout>
@@ -397,7 +388,7 @@ export function ResetPasswordPage({ params }) {
       setToken('')
       setPassword('')
       setConfirmation('')
-      setFeedback({ type: 'success', title: 'Senha redefinida', message: 'As sessões anteriores serão encerradas. Entre novamente usando sua nova senha.' })
+      setFeedback({ type: 'success', title: 'Senha redefinida', message: 'Entre com a nova senha.' })
     } catch (error) {
       setFeedback(authErrorFeedback(error, 'reset-password'))
     } finally {
@@ -406,20 +397,20 @@ export function ResetPasswordPage({ params }) {
   }
 
   return (
-    <AuthLayout eyebrow="Nova senha" title="Redefina seu acesso" description="Crie uma nova senha para encerrar as sessões anteriores e recuperar sua conta.">
+    <AuthLayout title="Criar nova senha" description="Os outros aparelhos conectados vão precisar entrar de novo.">
       <Feedback feedback={feedback} />
-      <form className="auth-form" onSubmit={submit} noValidate>
+      <form className="stack-form" onSubmit={submit} noValidate>
         {!linkToken && (
-          <div className="auth-field">
+          <div className="field">
             <label htmlFor="reset-token">Código de recuperação</label>
             <input id="reset-token" type="password" value={token} onChange={(event) => setToken(event.target.value)} autoComplete="off" maxLength="512" required disabled={submitting} />
           </div>
         )}
         <PasswordField id="reset-password" label="Nova senha" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" disabled={submitting} help="Use entre 12 e 128 caracteres." />
         <PasswordField id="reset-confirmation" label="Confirmar nova senha" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="new-password" disabled={submitting} />
-        <button className="button primary auth-submit" type="submit" disabled={submitting}>{submitting ? 'Redefinindo…' : 'Redefinir senha'}</button>
+        <button className="button primary" type="submit" disabled={submitting}>{submitting ? 'Redefinindo…' : 'Redefinir senha'}</button>
       </form>
-      {feedback?.type === 'success' && <HashLink className="button success auth-continue" to="/login">Entrar com a nova senha</HashLink>}
+      {feedback?.type === 'success' && <HashLink className="button primary" to="/login">Entrar com a nova senha</HashLink>}
       <p className="auth-switch"><HashLink to="/login">Voltar para o login</HashLink></p>
     </AuthLayout>
   )

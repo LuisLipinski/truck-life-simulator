@@ -1,370 +1,360 @@
 import { useEffect, useMemo, useState } from 'react'
+import { formatDistance } from '../../config/games.js'
 import { careerApi } from '../../lib/careerApi.js'
 import { setServerCareerSnapshot } from '../../lib/careerServerState.js'
+import { dueAmount } from '../../lib/financing.js'
+import { financingApi } from '../../lib/financingApi.js'
+import { formatCurrency } from '../../lib/money.js'
 import { payrollApi } from '../../lib/payrollApi.js'
 import { CAREER_UPDATED_EVENT } from '../../lib/storage.js'
+import { weekdayLabel } from '../../lib/tripWeek.js'
 import { useConfirm } from '../ConfirmProvider.jsx'
 import { useGame } from '../GameContext.jsx'
 import { useToast } from '../ToastProvider.jsx'
+import AppLink from '../ui/AppLink.jsx'
+import { Field } from '../ui/Field.jsx'
+import MoneyInput from '../ui/MoneyInput.jsx'
+import LoadState from '../ui/LoadState.jsx'
+import { ClosedPayslips, FiscalSources, MonthWeeks, PaidDistance, PayslipLines, WorkedDays } from './PayslipParts.jsx'
 import ServerAutoReserveControl from './ServerAutoReserveControl.jsx'
 
-function money(value, currency) {
-  const amount = Number(value || 0)
-  try {
-    return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: currency || 'USD', minimumFractionDigits: 2 }).format(Number.isFinite(amount) ? amount : 0)
-  } catch {
-    return `${currency || ''} ${(Number.isFinite(amount) ? amount : 0).toFixed(2)}`.trim()
-  }
-}
+const SETTINGS = ['level1Gross', 'routeOverrunRate', 'benefits', 'perDiemRate']
+const list = (value) => Array.isArray(value) ? value : []
 
-function distance(value, game) {
-  const amount = Number(value || 0)
-  return `${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(Number.isFinite(amount) ? amount : 0)} ${game.distanceUnit}`
-}
-
-function formatHoursFromMinutes(minutes) {
-  const safeMinutes = Math.max(0, Math.round(Number(minutes || 0)))
-  const hours = Math.floor(safeMinutes / 60)
-  const remaining = safeMinutes % 60
-  return remaining ? `${hours}h ${remaining}min` : `${hours}h`
-}
-
-const WEEKDAY_LABELS = Object.freeze({
-  MONDAY: 'Segunda-feira', TUESDAY: 'Terça-feira', WEDNESDAY: 'Quarta-feira',
-  THURSDAY: 'Quinta-feira', FRIDAY: 'Sexta-feira', SATURDAY: 'Sábado', SUNDAY: 'Domingo',
-})
-
-function dailyWorkLabel(day) {
-  const weekday = WEEKDAY_LABELS[String(day?.day || '').toUpperCase()] || String(day?.day || 'Dia operacional')
-  return `Semana ${day?.operationalWeek || '—'} • ${weekday}`
-}
-
-function DailyWorkBreakdown({ days, game }) {
-  if (!Array.isArray(days) || days.length === 0) return null
-  return <div className="breakdown-list compact-breakdown server-daily-work-breakdown">{days.map((day, index) => (
-    <div key={`${day.operationalWeek}-${day.day}-${index}`}>
-      <span>{dailyWorkLabel(day)}</span>
-      <strong>{game.id === 'ets2' && Number(day.breakMinutes || 0) > 0
-        ? `${formatHoursFromMinutes(day.elapsedMinutes)} corridas • -${formatHoursFromMinutes(day.breakMinutes)} de pausa • ${formatHoursFromMinutes(day.workedMinutes)} trabalhadas`
-        : `${formatHoursFromMinutes(day.workedMinutes)} trabalhadas`}{Number(day.overrunMinutes || 0) > 0
-        ? ` • +${formatHoursFromMinutes(day.overrunMinutes)} extra`
-        : ' • sem extra'}</strong>
-    </div>
-  ))}</div>
-}
-
-function auditTime(value) {
-  if (!value) return '—'
+function generatedAt(value) {
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return String(value)
-  return date.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 }
 
-function payslipPeriodLabel(payslip, game) {
-  if (game.id === 'ets2') return `Mês ${payslip.payrollMonth || '—'}`
-  return `Semana ${payslip.operationalWeek || payslip.endOperationalWeek || '—'}`
+function periodTitle(payslip, game) {
+  return game.id === 'ets2' ? `Mês ${payslip.payrollMonth || '—'}` : `Semana ${payslip.operationalWeek || payslip.endOperationalWeek || '—'}`
 }
 
-function mutationErrorMessage(error, fallback) { return error?.message || fallback }
-
-function samePayslipPeriod(payslip, gameId, expectedWeek, expectedMonth) {
-  if (String(gameId).toLowerCase() === 'ets2') return Number(payslip?.payrollMonth) === Number(expectedMonth)
-  return Number(payslip?.operationalWeek ?? payslip?.endOperationalWeek) === Number(expectedWeek)
+const EUROPEAN_TAXES = {
+  INCOME_TAX: 'Imposto de renda',
+  PENSION_INSURANCE: 'Previdência',
+  HEALTH_INSURANCE: 'Seguro-saúde',
+  CARE_INSURANCE: 'Seguro de cuidados',
+  UNEMPLOYMENT_INSURANCE: 'Seguro-desemprego',
+  DISABILITY_INSURANCE: 'Seguro por invalidez',
+  SICKNESS_INSURANCE: 'Seguro-doença',
+  SOCIAL_CONTRIBUTIONS: 'Contribuições sociais',
 }
 
-function InfoTip({ text }) {
-  return <button className="react-info-tip" type="button" aria-label="Mais informações" data-tip={text}>i</button>
-}
-function TipLabel({ children, tip }) { return <label className="label-with-tip"><span>{children}</span><InfoTip text={tip} /></label> }
-function LineLabel({ children, tip }) { return <span className="line-label-with-tip"><span>{children}</span><InfoTip text={tip} /></span> }
-function previewLine(preview, code) { return Array.isArray(preview?.lines) ? preview.lines.find((line) => line.code === code) : null }
-function taxLines(preview) {
-  if (!Array.isArray(preview?.lines)) return []
-  return preview.lines.filter((line) => line.type === 'DEDUCTION' && line.code !== 'BENEFITS' && line.code !== 'INCIDENT_DEDUCTION')
-}
-function displayTaxLabel(line, game) {
+function taxLabel(line, game) {
+  if (game.id === 'ets2' && EUROPEAN_TAXES[line.code]) return EUROPEAN_TAXES[line.code]
   if (line.code === 'STATE_INCOME_TAX' && game.stateName) return `${game.stateName} Income Tax`
-  if (line.code === 'STATE_PAYROLL_TAX') return String(game.stateCode || '').toUpperCase() === 'CA' ? 'California SDI' : `${game.stateName || 'State'} payroll contribution`
+  if (line.code === 'STATE_PAYROLL_TAX') return game.stateCode === 'CA' ? 'California SDI' : `${game.stateName || 'State'} payroll contribution`
   return line.label || line.code
 }
-function periodTitle(game, week, month) { return game.id === 'ets2' ? `Mês ${month}` : `Semana ${week}` }
-function introText(game) {
-  return game.id === 'ets2'
-    ? 'O fechamento mensal reúne as semanas operacionais encerradas, credita o depósito, atualiza a reserva e mantém o histórico no servidor.'
-    : 'O fechamento credita o depósito, atualiza a reserva em segundo plano, congela a semana no histórico e inicia a próxima.'
-}
-function payrollLocation(preview, game) {
-  const snapshot = preview?.contextSnapshot || {}
-  const currency = preview?.displayCurrency || game.currency || (game.id === 'ats' ? 'USD' : 'EUR')
-  if (game.id === 'ats') {
-    const stateCode = snapshot.stateCode || game.stateCode || ''
-    const stateName = game.stateName || stateCode || 'estado atual'
-    return {
-      flag: game.countryFlag || '🇺🇸',
-      title: `Folha de ${stateName}${stateCode ? ` (${stateCode})` : ''} em ${currency} • ${snapshot.baseCity || game.city || 'cidade de referência'}`,
-      detail: `${game.taxAssumptions || 'Impostos e contribuições são estimados conforme a política vigente da carreira.'}${snapshot.cityMarketLabel ? ` Os salários usam o perfil municipal “${snapshot.cityMarketLabel}”.` : ''} Os cálculos exibidos são retornados pelo backend.`,
-    }
-  }
+
+// Prévia e holerite gerado têm a mesma composição; aqui ela vira o formato que a tela mostra.
+function toPayslip(source, game) {
+  const lines = list(source.lines)
+  const line = (code) => lines.find((item) => item.code === code)
+  const taxes = lines
+    .filter((item) => item.type === 'DEDUCTION' && !['BENEFITS', 'INCIDENT_DEDUCTION'].includes(item.code))
+    .map((item) => ({ label: taxLabel(item, game), amount: Number(item.amount || 0) }))
+  const overtime = line('ROUTE_OVERRUN')
+  const perDiem = line('PER_DIEM')
   return {
-    flag: game.countryFlag || '🇪🇺',
-    title: `Folha de ${game.countryName || snapshot.countryCode || 'país atual'} em ${currency} • ${snapshot.baseCity || game.city || 'cidade de referência'}`,
-    detail: `${game.taxAssumptions || 'Impostos e contribuições são estimados conforme a política vigente da carreira.'}${snapshot.cityMarketLabel ? ` Os salários usam o perfil municipal “${snapshot.cityMarketLabel}”.` : ''} Os cálculos exibidos são retornados pelo backend.`,
+    gross: Number(source.grossAmount || 0),
+    overtime: { minutes: Number(source.overrunMinutes ?? Number(overtime?.quantity || 0) * 60), rate: overtime?.rate, amount: Number(overtime?.amount || 0) },
+    taxes: taxes.length > 0 ? taxes : [{ label: 'Impostos', amount: Number(source.taxAmount || 0) }],
+    benefits: Number(source.benefitsAmount || 0),
+    net: Number(source.netSalaryAmount || 0),
+    perDiem: { amount: Number(source.perDiemAmount || 0), days: Number(perDiem?.quantity || 0), rate: perDiem?.rate },
+    incidents: Number(source.incidentDeductionAmount || 0),
+    deposit: Number(source.depositAmount || 0),
   }
 }
 
-export default function ServerPayslipTab({ career }) {
+function toWorkedDays(days) {
+  return list(days).map((day) => ({
+    week: day.operationalWeek,
+    day: weekdayLabel(String(day.day || '').toLowerCase()) || 'Dia',
+    elapsed: Number(day.elapsedMinutes || 0),
+    pause: Number(day.breakMinutes || 0),
+    worked: Number(day.workedMinutes || 0),
+    extra: Number(day.overrunMinutes || 0),
+  }))
+}
+
+export default function ServerPayslipTab({ career, state, phase1Ended = false }) {
   const game = useGame()
   const confirm = useConfirm()
   const toast = useToast()
-  const [periods, setPeriods] = useState([])
-  const [payslips, setPayslips] = useState([])
-  const [settings, setSettings] = useState(null)
-  const [settingsForm, setSettingsForm] = useState(null)
+  const [data, setData] = useState(null)
+  const [contracts, setContracts] = useState([])
+  const [form, setForm] = useState(null)
   const [settingsDirty, setSettingsDirty] = useState(false)
   const [reserveDirty, setReserveDirty] = useState(false)
-  const [preview, setPreview] = useState(null)
-  const [selectedPayslipId, setSelectedPayslipId] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(null)
-  const [mutation, setMutation] = useState(null)
-  const [needsResync, setNeedsResync] = useState(false)
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(null)
+  // Depois de uma resposta incerta, nada novo é enviado até a tela confirmar o que o servidor tem.
+  const [uncertain, setUncertain] = useState(false)
 
+  const monthly = game.id === 'ets2'
   const currentWeek = Math.max(1, Number(career?.currentOperationalWeek || 1))
   const currentMonth = Math.max(1, Number(career?.currentPayrollMonth || 1))
-  const currentMonthPeriods = useMemo(() => periods.filter((period) => Number(period.payrollMonth) === currentMonth), [currentMonth, periods])
-  const selectedPayslip = useMemo(() => payslips.find((payslip) => String(payslip.id) === String(selectedPayslipId)) || payslips[0] || null, [payslips, selectedPayslipId])
-  const canCloseEts2Week = game.id === 'ets2' && currentMonthPeriods.length < game.maxWeeksPerPayroll
-  const canGenerate = game.id === 'ats' ? true : currentMonthPeriods.length >= game.minWeeksPerPayroll && currentMonthPeriods.length <= game.maxWeeksPerPayroll
-  const title = periodTitle(game, currentWeek, currentMonth)
-  const currentLevel = Number(settings?.currentLevel || preview?.level || career?.currentLevel || 1)
-  const currency = preview?.displayCurrency || settings?.displayCurrency || game.currency || 'USD'
-  const location = payrollLocation(preview, game)
-  const sourceLinks = [...(game.financeSources || []), ...(game.cityMarketSources || [])]
-  const overrunLine = previewLine(preview, 'ROUTE_OVERRUN')
-  const previewTaxes = taxLines(preview)
-  const overrunRate = Number(overrunLine?.rate ?? settings?.routeOverrunRate ?? 0)
-  const overrunPay = Number(overrunLine?.amount ?? 0)
+  const periodName = monthly ? `Mês ${currentMonth}` : `Semana ${currentWeek}`
 
-  function applySettings(nextSettings) {
-    setSettings(nextSettings)
-    setSettingsForm(nextSettings ? {
-      level1Gross: String(nextSettings.level1Gross ?? ''), routeOverrunRate: String(nextSettings.routeOverrunRate ?? ''),
-      benefits: String(nextSettings.benefits ?? ''), perDiemRate: String(nextSettings.perDiemRate ?? ''),
-    } : null)
+  async function fetchData() {
+    const [periods, payslips, settings, preview] = await Promise.all([
+      payrollApi.listPeriods(game.id, career.serverCareerId),
+      payrollApi.listPayslips(game.id, career.serverCareerId),
+      payrollApi.getSettings(game.id, career.serverCareerId),
+      payrollApi.getPreview(game.id, career.serverCareerId),
+    ])
+    return { periods: list(periods), payslips: list(payslips), settings, preview }
+  }
+
+  function apply(next) {
+    setData(next)
+    setForm(next.settings && Object.fromEntries(SETTINGS.map((key) => [key, String(next.settings[key] ?? '')])))
     setSettingsDirty(false)
-  }
-  function updateSetting(field, value) {
-    setSettingsForm((current) => ({ ...current, [field]: value }))
-    setSettingsDirty(true)
-  }
-  function notifyCareerUpdated() {
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CAREER_UPDATED_EVENT, { detail: { careerId: career.id, gameId: game.id, source: 'server-payroll' } }))
-  }
-  async function refreshCareer() {
-    const response = await careerApi.get(game.id, career.serverCareerId)
-    setServerCareerSnapshot(game.id, career.id, response)
-    notifyCareerUpdated()
-    return response
-  }
-  async function loadPayrollData({ quiet = false } = {}) {
-    if (!quiet) setLoading(true)
-    setLoadError(null)
-    try {
-      const [nextPeriods, nextPayslips] = await Promise.all([payrollApi.listPeriods(game.id, career.serverCareerId), payrollApi.listPayslips(game.id, career.serverCareerId)])
-      setPeriods(Array.isArray(nextPeriods) ? nextPeriods : [])
-      setPayslips(Array.isArray(nextPayslips) ? nextPayslips : [])
-      setSelectedPayslipId((current) => current || nextPayslips?.[0]?.id || null)
-      setNeedsResync(false)
-      return { periods: nextPeriods || [], payslips: nextPayslips || [] }
-    } catch (error) {
-      setLoadError(error)
-      throw error
-    } finally { if (!quiet) setLoading(false) }
+    setError(null)
+    setUncertain(false)
   }
 
   useEffect(() => {
-    let cancelled = false
+    let active = true
     setLoading(true)
-    setLoadError(null)
-    Promise.all([
-      payrollApi.listPeriods(game.id, career.serverCareerId), payrollApi.listPayslips(game.id, career.serverCareerId),
-      payrollApi.getSettings(game.id, career.serverCareerId), payrollApi.getPreview(game.id, career.serverCareerId),
-    ]).then(([nextPeriods, nextPayslips, nextSettings, nextPreview]) => {
-      if (cancelled) return
-      const safePeriods = Array.isArray(nextPeriods) ? nextPeriods : []
-      const safePayslips = Array.isArray(nextPayslips) ? nextPayslips : []
-      setPeriods(safePeriods); setPayslips(safePayslips); setSelectedPayslipId(safePayslips[0]?.id || null)
-      applySettings(nextSettings); setPreview(nextPreview); setNeedsResync(false)
-    }).catch((error) => { if (!cancelled) setLoadError(error) }).finally(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
+    fetchData()
+      .then((next) => { if (active) apply(next) })
+      .catch((nextError) => { if (active) setError(nextError) })
+      .finally(() => { if (active) setLoading(false) })
+    financingApi.listContracts(game.id, career.serverCareerId)
+      .then((next) => { if (active) setContracts(list(next)) })
+      .catch(() => { /* Sem os contratos, só falta o aviso da parcela; a cobrança é do servidor. */ })
+    return () => { active = false }
   }, [career.serverCareerId, game.id])
 
-  async function refreshPreferencesAndPreview() {
-    const [nextSettings, nextPreview] = await Promise.all([payrollApi.getSettings(game.id, career.serverCareerId), payrollApi.getPreview(game.id, career.serverCareerId)])
-    applySettings(nextSettings); setPreview(nextPreview)
-  }
-  async function bestEffortRefreshAfterConfirmedMutation() {
-    let refreshFailed = false
-    try { await refreshCareer() } catch { refreshFailed = true }
-    try { await loadPayrollData({ quiet: true }) } catch { refreshFailed = true }
-    try { await refreshPreferencesAndPreview() } catch { refreshFailed = true }
-    setNeedsResync(refreshFailed)
-    return !refreshFailed
-  }
-  async function reconcileClosedWeek(expectedWeek) {
-    try {
-      const nextPeriods = await payrollApi.listPeriods(game.id, career.serverCareerId)
-      const safePeriods = Array.isArray(nextPeriods) ? nextPeriods : []
-      setPeriods(safePeriods)
-      const match = safePeriods.find((period) => Number(period.operationalWeek) === Number(expectedWeek))
-      if (!match) return null
-      try { await refreshCareer() } catch { setNeedsResync(true) }
-      return match
-    } catch { return null }
-  }
-  async function reconcilePayslip(expectedWeek, expectedMonth) {
-    try {
-      const nextPayslips = await payrollApi.listPayslips(game.id, career.serverCareerId)
-      const safePayslips = Array.isArray(nextPayslips) ? nextPayslips : []
-      setPayslips(safePayslips)
-      const match = safePayslips.find((payslip) => samePayslipPeriod(payslip, game.id, expectedWeek, expectedMonth))
-      if (!match) return null
-      setSelectedPayslipId(match.id)
-      try { await refreshCareer() } catch { setNeedsResync(true) }
-      return match
-    } catch { return null }
+  const closedWeeks = useMemo(
+    () => list(data?.periods).filter((period) => Number(period.payrollMonth) === currentMonth).map((period) => Number(period.operationalWeek)).sort((a, b) => a - b),
+    [currentMonth, data],
+  )
+
+  async function refreshCareer() {
+    const next = await careerApi.get(game.id, career.serverCareerId)
+    setServerCareerSnapshot(game.id, career.id, next)
+    window.dispatchEvent(new CustomEvent(CAREER_UPDATED_EVENT, { detail: { careerId: career.id, gameId: game.id, source: 'server-payroll' } }))
+    return next
   }
 
-  async function closeOperationalWeek() {
-    if (mutation || needsResync || game.id !== 'ets2') return
-    if (!canCloseEts2Week) { toast.error(`O Mês ${currentMonth} já possui ${game.maxWeeksPerPayroll} semanas. Gere o holerite mensal antes de continuar.`); return }
-    const expectedWeek = currentWeek
-    const confirmed = await confirm({ title: `Encerrar a Semana ${expectedWeek}?`, message: `O servidor congelará a Semana ${expectedWeek}, salvará o snapshot do contexto e avançará atomicamente para a Semana ${expectedWeek + 1}. Nenhum salário será depositado agora.`, confirmLabel: 'Encerrar semana', tone: 'success' })
-    if (!confirmed) return
-    setMutation('close')
+  // Devolve a carreira atualizada, ou null quando algo salvo não pôde ser relido.
+  async function refreshAll() {
     try {
-      const created = await payrollApi.closeOperationalWeek(game.id, career.serverCareerId, expectedWeek)
-      setPeriods((current) => [...current.filter((period) => String(period.id) !== String(created.id)), created].sort((a, b) => Number(a.operationalWeek) - Number(b.operationalWeek)))
-      const fullyRefreshed = await bestEffortRefreshAfterConfirmedMutation()
-      toast.success(fullyRefreshed ? `Semana ${expectedWeek} encerrada e confirmada pelo servidor.` : `Semana ${expectedWeek} foi encerrada pelo servidor, mas a tela não conseguiu recarregar todo o estado. Sincronize antes de continuar.`, { title: 'Semana operacional concluída' })
-    } catch (error) {
-      const reconciled = await reconcileClosedWeek(expectedWeek)
-      if (reconciled) toast.success(`O servidor já possui o fechamento da Semana ${expectedWeek}. O estado foi reconciliado sem criar duplicidade.`, { title: 'Fechamento confirmado' })
-      else { setNeedsResync(true); toast.error(`${mutationErrorMessage(error, 'Não foi possível encerrar a semana no servidor.')} Nenhuma alteração será assumida nesta tela até uma nova sincronização.`, { title: 'Semana não confirmada' }) }
-    } finally { setMutation(null) }
+      const [updatedCareer, nextData, nextContracts] = await Promise.all([
+        refreshCareer(),
+        fetchData(),
+        financingApi.listContracts(game.id, career.serverCareerId).catch(() => null),
+      ])
+      apply(nextData)
+      if (nextContracts) setContracts(list(nextContracts))
+      return updatedCareer
+    } catch {
+      setUncertain(true)
+      return null
+    }
+  }
+
+  async function synchronize() {
+    setBusy('sync')
+    if (await refreshAll()) toast.success('Está tudo em dia com o servidor.')
+    else toast.error('O servidor ainda não respondeu. Tente de novo em instantes.')
+    setBusy(null)
+  }
+
+  function retry() {
+    setLoading(true)
+    fetchData().then(apply).catch(setError).finally(() => setLoading(false))
+  }
+
+  // Sem resposta, o pedido pode ter sido gravado mesmo assim: procura o registro antes de dizer que falhou.
+  // Uma recusa (4xx) é definitiva; só um conflito pede para atualizar a tela.
+  async function recoverFromFailure(failure, load, match, title) {
+    const refused = failure?.status >= 400 && failure.status < 500
+    if (!refused) {
+      try {
+        const saved = list(await load(game.id, career.serverCareerId)).find(match)
+        if (saved) return saved
+      } catch {
+        // Continua sem confirmação.
+      }
+    }
+    setUncertain(!refused || failure.status === 409)
+    setBusy(null)
+    toast.error(failure?.message || 'O servidor não respondeu.', { title: refused ? title : 'O servidor não confirmou' })
+    return null
+  }
+
+  async function closeWeek() {
+    const week = currentWeek
+    const confirmed = await confirm({
+      title: `Encerrar a Semana ${week}?`,
+      message: `As viagens dela não poderão mais ser excluídas. A Semana ${week + 1} começa, e o salário cai no holerite do mês.`,
+      confirmLabel: 'Encerrar semana',
+      tone: 'success',
+    })
+    if (!confirmed) return
+    setBusy('close')
+    try {
+      await payrollApi.closeOperationalWeek(game.id, career.serverCareerId, week)
+    } catch (nextError) {
+      const saved = await recoverFromFailure(nextError, payrollApi.listPeriods, (period) => Number(period.operationalWeek) === week, 'A semana não foi encerrada')
+      if (!saved) return
+    }
+    await refreshAll()
+    setBusy(null)
+    const missing = game.minWeeksPerPayroll - closedWeeks.length - 1
+    toast.success(missing > 0
+      ? `Falta${missing === 1 ? '' : 'm'} ${missing} ${missing === 1 ? 'semana' : 'semanas'} para o holerite do mês.`
+      : 'O holerite do mês já pode ser gerado.', { title: `Semana ${week} encerrada` })
   }
 
   async function generatePayslip() {
-    if (mutation || needsResync) return
-    if (!canGenerate) { toast.error(`Encerre pelo menos ${game.minWeeksPerPayroll} semanas do Mês ${currentMonth} antes de gerar o holerite.`); return }
-    if (settingsDirty) { toast.info('Salve os ajustes do holerite antes de gerar o fechamento.'); return }
-    if (reserveDirty) { toast.info('Salve a configuração da reserva antes de gerar o fechamento.'); return }
-    const expectedWeek = currentWeek
-    const expectedMonth = currentMonth
+    const week = currentWeek
+    const month = currentMonth
+    const currency = data.preview?.displayCurrency || game.currency
+    const money = (value) => formatCurrency(value, currency)
+    const due = contracts.reduce((total, contract) => total + dueAmount(contract, { week, month }, game.id), 0)
     const confirmed = await confirm({
-      title: game.id === 'ets2' ? `Gerar o holerite do Mês ${expectedMonth}?` : `Fechar a Semana ${expectedWeek}?`,
-      message: game.id === 'ets2' ? `O backend calculará e persistirá o holerite do Mês ${expectedMonth} usando as ${currentMonthPeriods.length} semanas encerradas.` : `O backend calculará, persistirá e depositará o holerite da Semana ${expectedWeek} em uma única transação.`,
-      confirmLabel: 'Gerar holerite', tone: 'success',
+      title: monthly ? `Gerar o holerite do ${periodName}?` : `Fechar a ${periodName}?`,
+      message: [
+        Number(data.preview?.totalDistance || 0) === 0 && `Você não registrou viagens ${monthly ? 'neste mês' : 'nesta semana'}.`,
+        data.preview?.ready && `O depósito é de ${money(data.preview.depositAmount)}.`,
+        due > 0 && `Em seguida saem ${money(due)} de parcelas que vencem agora.`,
+        monthly ? `Entram as semanas ${closedWeeks.join(', ')}.` : 'As viagens da semana não poderão mais ser excluídas, e a próxima começa.',
+      ].filter(Boolean).join(' '),
+      confirmLabel: 'Gerar holerite',
+      tone: 'success',
     })
     if (!confirmed) return
-    setMutation('generate')
+
+    setBusy('generate')
+    const balanceBefore = Number(career.currentBalance ?? NaN)
+    let created
     try {
-      const created = await payrollApi.generatePayslip(game.id, career.serverCareerId, { expectedOperationalWeek: expectedWeek, expectedPayrollMonth: expectedMonth })
-      setPayslips((current) => [created, ...current.filter((payslip) => String(payslip.id) !== String(created.id))]); setSelectedPayslipId(created.id)
-      const fullyRefreshed = await bestEffortRefreshAfterConfirmedMutation()
-      toast.success(fullyRefreshed ? `${payslipPeriodLabel(created, game)} confirmado pelo servidor. Crédito no saldo: ${money(created.balanceCreditAmount, created.displayCurrency)}.` : `${payslipPeriodLabel(created, game)} foi confirmado pelo servidor, mas a tela não conseguiu recarregar todo o estado. Sincronize antes de continuar.`, { title: 'Holerite gerado' })
-    } catch (error) {
-      const reconciled = await reconcilePayslip(expectedWeek, expectedMonth)
-      if (reconciled) toast.success(`${payslipPeriodLabel(reconciled, game)} já existe no servidor e foi reconciliado. Nenhum segundo holerite foi criado.`, { title: 'Holerite confirmado' })
-      else { setNeedsResync(true); toast.error(`${mutationErrorMessage(error, 'Não foi possível gerar o holerite no servidor.')} Nenhum depósito será assumido nesta tela até uma nova sincronização.`, { title: 'Holerite não confirmado' }) }
-    } finally { setMutation(null) }
+      created = await payrollApi.generatePayslip(game.id, career.serverCareerId, { expectedOperationalWeek: week, expectedPayrollMonth: month })
+    } catch (nextError) {
+      created = await recoverFromFailure(nextError, payrollApi.listPayslips, (payslip) => monthly
+        ? Number(payslip.payrollMonth) === month
+        : Number(payslip.operationalWeek ?? payslip.endOperationalWeek) === week, 'O holerite não foi gerado')
+      if (!created) return
+    }
+    const updated = await refreshAll()
+    setBusy(null)
+    const credit = Number(created.balanceCreditAmount || 0)
+    const reserved = Number(created.reserveContributionAmount || 0)
+    const installments = updated && Number.isFinite(balanceBefore) ? balanceBefore + credit - Number(updated.balance || 0) : 0
+    toast.success([
+      `${money(created.depositAmount)} depositados${reserved > 0 ? `, com ${money(reserved)} guardados na reserva` : ''}.`,
+      installments > 0.004 && `${money(installments)} pagaram as parcelas do período.`,
+      updated && `Seu saldo agora é ${money(updated.balance)}.`,
+    ].filter(Boolean).join(' '), { title: `${periodTitle(created, game)} ${monthly ? 'fechado' : 'fechada'}`, duration: 7000 })
   }
 
   async function saveSettings(event) {
-    event?.preventDefault()
-    if (mutation || needsResync || !settings?.editable || !settingsForm || !settingsDirty) return
-    setMutation('settings')
+    event.preventDefault()
+    setBusy('settings')
     try {
-      const updated = await payrollApi.updateSettings(game.id, career.serverCareerId, {
-        expectedOperationalWeek: currentWeek, expectedPayrollMonth: game.id === 'ets2' ? currentMonth : null,
-        level1Gross: Number(settingsForm.level1Gross), routeOverrunRate: Number(settingsForm.routeOverrunRate),
-        benefits: Number(settingsForm.benefits), perDiemRate: Number(settingsForm.perDiemRate),
+      const settings = await payrollApi.updateSettings(game.id, career.serverCareerId, {
+        expectedOperationalWeek: currentWeek,
+        expectedPayrollMonth: monthly ? currentMonth : null,
+        ...Object.fromEntries(SETTINGS.map((key) => [key, Number(form[key])])),
       })
-      applySettings(updated); setPreview(await payrollApi.getPreview(game.id, career.serverCareerId)); toast.success('Ajustes do holerite salvos no servidor.')
-    } catch (error) { toast.error(mutationErrorMessage(error, 'Não foi possível salvar os ajustes da folha.'), { title: 'Ajustes não salvos' }) }
-    finally { setMutation(null) }
-  }
-  async function retrySync() {
-    if (mutation) return
-    setMutation('sync')
-    try { await Promise.all([loadPayrollData({ quiet: true }), refreshCareer(), refreshPreferencesAndPreview()]); setNeedsResync(false); toast.success('Períodos e holerites foram sincronizados novamente com o servidor.') }
-    catch (error) { setNeedsResync(true); toast.error(mutationErrorMessage(error, 'Não foi possível sincronizar a folha agora.'), { title: 'Sincronização não concluída' }) }
-    finally { setMutation(null) }
+      apply({ ...data, settings, preview: await payrollApi.getPreview(game.id, career.serverCareerId) })
+      toast.success('O holerite já usa os novos valores.')
+    } catch (nextError) {
+      toast.error(nextError?.message || 'Tente de novo em instantes.', { title: 'Os valores não foram salvos' })
+    } finally {
+      setBusy(null)
+    }
   }
 
-  if (loading) return <section className="panel"><div className="empty-inline">Carregando períodos e holerites do servidor…</div></section>
-  if (loadError && periods.length === 0 && payslips.length === 0) return (
-    <section className="panel"><div className="section-heading compact-heading"><span className="eyebrow">Holerite</span><h2>Não foi possível carregar a folha</h2><p>Para proteger a carreira, o histórico local não será usado como substituto dos holerites persistidos no servidor.</p></div><button className="button primary compact" type="button" disabled={mutation === 'sync'} onClick={retrySync}>{mutation === 'sync' ? 'Sincronizando…' : 'Tentar sincronizar novamente'}</button></section>
+  if (loading || !data) {
+    return <LoadState loading={loading} loadingText="Carregando o holerite…" title="O holerite não carregou" error={error} onRetry={retry} />
+  }
+
+  const { preview, settings, payslips } = data
+  const level = Number(settings?.currentLevel || preview?.level || career?.currentLevel || 1)
+  const currency = preview?.displayCurrency || settings?.displayCurrency || game.currency
+  const money = (value) => formatCurrency(value, currency)
+  const distance = Number(preview?.totalDistance || 0)
+  const ready = !monthly || closedWeeks.length >= game.minWeeksPerPayroll
+  const due = contracts.reduce((total, contract) => total + dueAmount(contract, { week: currentWeek, month: currentMonth }, game.id), 0)
+  const unpaidTrips = distance > 0 || (state?.trips || []).some((trip) => Number(trip.week) >= currentWeek)
+  const nothingToPay = phase1Ended && !unpaidTrips
+  const settingsField = (key, label, ariaLabel, hint) => (
+    <Field label={label} hint={hint}>
+      <MoneyInput aria-label={ariaLabel} disabled={!settings?.editable || Boolean(busy)} value={form[key]} onChange={(amount) => { setForm((current) => ({ ...current, [key]: amount })); setSettingsDirty(true) }} />
+    </Field>
   )
 
   return (
-    <div className="payslip-layout server-payslip-legacy-layout">
-      <section className="panel payslip-form-card" data-tour="payslip-form">
-        <div className="section-heading compact-heading"><span className="eyebrow">{title}</span><h2>{game.id === 'ets2' ? 'Gerar holerite mensal' : 'Gerar holerite'}</h2><p>{introText(game)}</p></div>
+    <>
+      {uncertain && (
+        <div className="note warning with-action" role="alert">
+          <div><strong>O servidor não confirmou a última operação</strong><p>Atualize antes de continuar, para não fechar o mesmo período duas vezes.</p></div>
+          <button className="button secondary compact" type="button" disabled={busy === 'sync'} onClick={synchronize}>{busy === 'sync' ? 'Atualizando…' : 'Atualizar agora'}</button>
+        </div>
+      )}
+      {monthly && !nothingToPay && <MonthWeeks month={currentMonth} closedWeeks={closedWeeks} currentWeek={currentWeek} disabled={Boolean(busy) || uncertain} busy={busy === 'close'} onClose={closeWeek} />}
 
-        {needsResync && <div className="notice-box" role="alert"><strong>Confirmação pendente de sincronização</strong><span>Uma resposta ficou incerta ou o recarregamento falhou. Nenhum novo fechamento será enviado até a tela confirmar o estado atual do servidor.</span><button className="button secondary compact" type="button" disabled={mutation === 'sync'} onClick={retrySync}>{mutation === 'sync' ? 'Sincronizando…' : 'Sincronizar antes de continuar'}</button></div>}
+      {nothingToPay ? (
+        <section className="panel" data-tour="payslip-preview">
+          <header className="panel-heading"><h2>Não há mais holerite de empregado</h2><p>Você deixou a empresa quando comprou o caminhão, e todas as viagens daquela época já foram pagas.</p></header>
+          <AppLink className="button primary" to={`${game.routes.phase2}?career=${encodeURIComponent(career.id)}`}>Abrir a Fase 2</AppLink>
+        </section>
+      ) : (
+        <div className="split-layout">
+          <section className="panel payslip-preview-card" data-tour="payslip-preview">
+            <header className="panel-heading"><h2>{phase1Ended ? 'Último holerite' : 'Holerite'}: {periodName}</h2><p>{distance > 0 ? `${formatDistance(distance, game)} no período.` : `Nenhuma viagem ${monthly ? 'nas semanas encerradas' : 'nesta semana'} até agora.`}</p></header>
+            {preview?.ready
+              ? <PayslipLines payslip={toPayslip(preview, game)} money={money} />
+              : <p className="empty-inline">{monthly ? 'Encerre a primeira semana para ver a prévia.' : 'Registre uma viagem para ver a prévia.'}</p>}
+            {due > 0 && <p className="note"><strong>Parcelas de {money(due)} vencem agora.</strong> Elas saem do saldo logo depois do depósito.</p>}
+            <button className="button primary" type="button" disabled={!ready || Boolean(busy) || uncertain || settingsDirty || reserveDirty} onClick={generatePayslip}>{busy === 'generate' ? 'Gerando holerite…' : monthly ? 'Gerar holerite mensal e depositar' : 'Gerar holerite e depositar'}</button>
+            {(settingsDirty || reserveDirty) && <p className="form-hint">Salve {settingsDirty ? 'os valores' : 'o aporte da reserva'} para liberar o holerite.</p>}
+          </section>
 
-        {game.id === 'ets2' && <div className="payroll-period-card" data-tour="payroll-period"><div><span>Semanas encerradas no Mês {currentMonth}</span><strong>{currentMonthPeriods.length} / {game.minWeeksPerPayroll} mínimas</strong><small>{currentMonthPeriods.length ? `Semanas incluídas: ${currentMonthPeriods.map((period) => period.operationalWeek).join(', ')}.` : 'Nenhuma semana encerrada ainda.'} O limite do mês é {game.maxWeeksPerPayroll}.</small></div><button className="button secondary compact" type="button" disabled={!canCloseEts2Week || Boolean(mutation) || needsResync} onClick={closeOperationalWeek}>{mutation === 'close' ? 'Encerrando…' : canCloseEts2Week ? `Encerrar Semana ${currentWeek}` : 'Gere o holerite para continuar'}</button></div>}
+          <div className="stack">
+            {level === 1
+              ? <WorkedDays days={toWorkedDays(preview?.dailyWorkBreakdown)} />
+              : distance > 0 && <PaidDistance distance={distance} money={money} categories={list(preview?.lines).filter((line) => line.code?.startsWith('MILEAGE_')).map((line) => ({ label: game.payLabels[line.code.replace('MILEAGE_', '').toLowerCase()] || line.label, distance: Number(line.quantity), rate: Number(line.rate) }))} />}
 
-        <div className="country-payroll-note"><strong>{location.flag} {location.title}</strong><span>{location.detail}</span>{sourceLinks.length > 0 && <div>{sourceLinks.map(([label, url]) => <a href={url} target="_blank" rel="noreferrer" key={url}>{label}</a>)}</div>}</div>
+            {form && (
+              <details className="panel disclosure payslip-settings">
+                <summary>Ajustar os valores <small>{level === 1 ? 'salário, hora extra, descontos' : `${game.perDiemLabel.toLowerCase()}, descontos`}</small></summary>
+                <form className="disclosure-body" onSubmit={saveSettings}>
+                  {!settings.editable && <p className="form-hint">O mês já tem semana encerrada. Os valores podem ser ajustados no próximo.</p>}
+                  {level === 1 ? (
+                    <div className="field-grid">
+                      {settingsField('level1Gross', `Salário ${game.payrollPeriodLabel} bruto`, 'Salário N1')}
+                      {settingsField('routeOverrunRate', `Valor por hora de ${game.overtimeLabel}`, 'Route Overrun por hora')}
+                    </div>
+                  ) : settingsField('perDiemRate', `${game.perDiemLabel} por dia`, game.perDiemLabel)}
+                  {settingsField('benefits', 'Outros descontos', 'Benefícios', 'Plano de saúde, previdência. Os impostos já são calculados.')}
+                  {settingsDirty && <button className="button secondary" type="submit" disabled={!settings.editable || Boolean(busy) || uncertain}>{busy === 'settings' ? 'Salvando…' : 'Salvar valores'}</button>}
+                </form>
+              </details>
+            )}
+            <ServerAutoReserveControl career={career} disabled={Boolean(busy) || uncertain || settingsDirty} onDirtyChange={setReserveDirty} />
+            <FiscalSources />
+          </div>
+        </div>
+      )}
 
-        {settingsForm && <form className="server-payroll-settings legacy-payroll-settings" onSubmit={saveSettings}>
-          <TipLabel tip="O nível vem da carreira persistida no backend e determina a política usada no cálculo.">Nível atual</TipLabel><input value={`Nível ${currentLevel}`} readOnly />
-          {currentLevel <= 1 ? <>
-            <TipLabel tip="Valor base persistido no backend para o próximo fechamento.">Salário {game.id === 'ets2' ? 'mensal' : 'semanal'} bruto</TipLabel><input aria-label="Salário N1" type="number" min="0" step="0.01" disabled={!settings.editable || Boolean(mutation)} value={settingsForm.level1Gross} onChange={(event) => updateSetting('level1Gross', event.target.value)} />
-            <TipLabel tip="Tarifa persistida no backend e usada no cálculo server-side do tempo excedente.">Valor por hora de {game.overtimeLabel}</TipLabel><input aria-label="Route Overrun por hora" type="number" min="0" step="0.01" disabled={!settings.editable || Boolean(mutation)} value={settingsForm.routeOverrunRate} onChange={(event) => updateSetting('routeOverrunRate', event.target.value)} />
-            <div className="readout-box"><span>{game.overtimeLabel} automático</span><strong>{formatHoursFromMinutes(preview?.overrunMinutes)} • {money(overrunPay, currency)}</strong><small>O backend soma o tempo das viagens, aplica a jornada e retorna o excedente elegível a {money(overrunRate, currency)}/h.</small></div>
-            {preview?.ready && <div className="breakdown-list compact-breakdown server-worked-time-breakdown"><div><span>Tempo total das viagens</span><strong>{formatHoursFromMinutes(preview.elapsedMinutes)}</strong></div>{Number(preview.breakMinutes || 0) > 0 && <div><span>Pausas descontadas</span><strong>-{formatHoursFromMinutes(preview.breakMinutes)}</strong></div>}<div><span>Tempo trabalhado</span><strong>{formatHoursFromMinutes(preview.workedMinutes)}</strong></div></div>}
-            <DailyWorkBreakdown days={preview?.dailyWorkBreakdown} game={game} />
-          </> : <>
-            <div className="readout-box"><span>{game.distanceName[0].toUpperCase() + game.distanceName.slice(1)} pagos no período</span><strong>{distance(preview?.totalDistance, game)}</strong></div>
-            <div className="breakdown-list compact-breakdown">{(preview?.lines || []).filter((line) => line.code?.startsWith('MILEAGE_')).map((line) => <div key={line.code}><span>{line.label}</span><strong>{distance(line.quantity, game)} × {money(line.rate, currency)}</strong></div>)}</div>
-            <TipLabel tip="Tarifa persistida no backend para os dias elegíveis a diária.">{game.perDiemLabel}</TipLabel><input aria-label={game.perDiemLabel} type="number" min="0" step="0.01" disabled={!settings.editable || Boolean(mutation)} value={settingsForm.perDiemRate} onChange={(event) => updateSetting('perDiemRate', event.target.value)} />
-          </>}
-          <TipLabel tip="Desconto pessoal adicional persistido no servidor. Impostos aparecem separadamente na prévia.">{game.id === 'ets2' ? 'Outros descontos mensais' : 'Benefícios / contribuições semanais'}</TipLabel><input aria-label="Benefícios" type="number" min="0" step="0.01" disabled={!settings.editable || Boolean(mutation)} value={settingsForm.benefits} onChange={(event) => updateSetting('benefits', event.target.value)} />
-          {settingsDirty && <button className="button secondary full-button server-payroll-save-button" type="submit" disabled={!settings.editable || Boolean(mutation) || needsResync}>{mutation === 'settings' ? 'Salvando ajustes no servidor…' : 'Salvar ajustes no servidor'}</button>}
-          {!settings.editable && <small className="payroll-blocked-note">Este período já possui fechamento e seus parâmetros estão protegidos pelo backend.</small>}
-        </form>}
-
-        <ServerAutoReserveControl career={career} disabled={Boolean(mutation) || needsResync || settingsDirty} onDirtyChange={setReserveDirty} />
-
-        <button className="button success full-button" type="button" disabled={!canGenerate || Boolean(mutation) || needsResync || settingsDirty || reserveDirty} onClick={generatePayslip}>{mutation === 'generate' ? 'Aguardando confirmação do servidor…' : game.id === 'ets2' ? 'Gerar holerite mensal e depositar' : 'Gerar holerite e depositar'}</button>
-        {settingsDirty && <small className="payroll-blocked-note">Salve os ajustes acima para atualizar a prévia antes de gerar o holerite.</small>}
-        {reserveDirty && <small className="payroll-blocked-note">Salve a configuração da reserva antes de gerar o holerite.</small>}
-        {game.id === 'ets2' && !canGenerate && !needsResync && <small className="payroll-blocked-note">Encerre mais {Math.max(0, game.minWeeksPerPayroll - currentMonthPeriods.length)} semana(s) para liberar o holerite mensal.</small>}
-      </section>
-
-      <section className="panel payslip-preview-card" data-tour="payslip-preview">
-        <div className="section-heading compact-heading"><span className="eyebrow">Prévia • {title}</span><h2>Holerite</h2><p>Estimativa de roleplay para {game.stateName || game.countryName || preview?.contextSnapshot?.stateCode || preview?.contextSnapshot?.countryCode || 'a região atual'}; não substitui uma folha real.</p></div>
-        {!preview?.ready ? <div className="empty-inline">O backend ainda não possui dados suficientes para calcular este fechamento.</div> : <div className="payslip-lines">
-          {currentLevel === 1 && <div><LineLabel tip="Valor calculado pelo backend a partir do tempo elegível acima da jornada normal.">Saldo de {game.overtimeLabel.toLowerCase()}</LineLabel><strong>+{money(overrunPay, currency)} ({formatHoursFromMinutes(preview.overrunMinutes)} × {money(overrunRate, currency)}/h)</strong></div>}
-          <div><LineLabel tip="Total antes de impostos e outros descontos, calculado pelo backend.">Salário bruto</LineLabel><strong>{money(preview.grossAmount, currency)}</strong></div>
-          {previewTaxes.length > 0 ? previewTaxes.map((line) => <div key={line.code}><LineLabel tip="Retenção calculada pelo backend conforme a política fiscal persistida.">{displayTaxLabel(line, game)}</LineLabel><strong>-{money(line.amount, currency)}</strong></div>) : Number(preview.taxAmount || 0) > 0 && <div><LineLabel tip="Total de impostos retornado pelo backend.">Impostos</LineLabel><strong>-{money(preview.taxAmount, currency)}</strong></div>}
-          <div><LineLabel tip="Valor adicional configurado e persistido para o período.">Outros descontos</LineLabel><strong>-{money(preview.benefitsAmount, currency)}</strong></div>
-          <div className="emphasis-line"><LineLabel tip="Salário após impostos e outros descontos, antes de per diem e ocorrências.">Salário líquido</LineLabel><strong>{money(preview.netSalaryAmount, currency)}</strong></div>
-          <div><LineLabel tip="Valor não salarial calculado pelo backend para dias elegíveis.">{game.perDiemLabel}</LineLabel><strong>+{money(preview.perDiemAmount, currency)}</strong></div>
-          <div><LineLabel tip="Infrações ou acidentes elegíveis para desconto neste fechamento.">Infrações/acidentes</LineLabel><strong>-{money(preview.incidentDeductionAmount, currency)}</strong></div>
-          <div className="deposit-line"><LineLabel tip="Valor final calculado pelo backend antes da aplicação server-side da reserva automática.">Depósito total</LineLabel><strong>{money(preview.depositAmount, currency)}</strong></div>
-        </div>}
-      </section>
-
-      <section className="panel closed-weeks-card" data-tour="closed-weeks">
-        <div className="section-heading compact-heading"><span className="eyebrow">Histórico de holerites</span><h2>{game.id === 'ets2' ? 'Meses fechados' : 'Semanas fechadas'}</h2></div>
-        {payslips.length === 0 ? <div className="empty-inline">Nenhum holerite fechado ainda.</div> : <div className="server-payslip-history-list">{payslips.map((payslip) => <article className={`server-payslip-history-item${String(selectedPayslip?.id) === String(payslip.id) ? ' is-selected' : ''}`} key={payslip.id}>
-          <button type="button" className="server-payslip-history-summary" onClick={() => setSelectedPayslipId(payslip.id)}><span><strong>{payslipPeriodLabel(payslip, game)}</strong><small>{auditTime(payslip.generatedAt)} • Nível {payslip.level} • {distance(payslip.totalDistance, game)}</small></span><span className="server-payslip-history-credit"><small>Crédito no saldo</small><strong>{money(payslip.balanceCreditAmount, payslip.displayCurrency)}</strong></span></button>
-          {String(selectedPayslip?.id) === String(payslip.id) && <div className="server-payslip-history-detail"><div className="payslip-lines"><div><span>Salário bruto</span><strong>{money(payslip.grossAmount, payslip.displayCurrency)}</strong></div><div><span>Impostos</span><strong>-{money(payslip.taxAmount, payslip.displayCurrency)}</strong></div><div><span>Outros descontos</span><strong>-{money(payslip.benefitsAmount, payslip.displayCurrency)}</strong></div><div className="emphasis-line"><span>Salário líquido</span><strong>{money(payslip.netSalaryAmount, payslip.displayCurrency)}</strong></div><div><span>{game.perDiemLabel}</span><strong>+{money(payslip.perDiemAmount, payslip.displayCurrency)}</strong></div><div><span>Infrações/acidentes</span><strong>-{money(payslip.incidentDeductionAmount, payslip.displayCurrency)}</strong></div><div className="deposit-line"><span>Depósito total</span><strong>{money(payslip.depositAmount, payslip.displayCurrency)}</strong></div></div><DailyWorkBreakdown days={payslip.contextSnapshot?.dailyWorkBreakdown} game={game} />{Array.isArray(payslip.lines) && payslip.lines.length > 0 && <div className="server-payslip-persisted-lines"><span className="eyebrow">Composição persistida no servidor</span>{payslip.lines.map((line) => <div key={line.id || `${line.order}-${line.code}`}><span>{displayTaxLabel(line, game)}</span><strong>{line.type === 'DEDUCTION' ? '-' : '+'}{money(line.amount, payslip.displayCurrency)}</strong></div>)}</div>}</div>}
-        </article>)}</div>}
-      </section>
-    </div>
+      <ClosedPayslips items={payslips.map((payslip) => ({
+        id: payslip.id,
+        title: periodTitle(payslip, game),
+        detail: [`nível ${payslip.level}`, formatDistance(payslip.totalDistance, game), generatedAt(payslip.generatedAt)].filter(Boolean).join(', '),
+        money: (value) => formatCurrency(value, payslip.displayCurrency),
+        payslip: toPayslip(payslip, game),
+        note: Number(payslip.reserveContributionAmount || 0) > 0 && `${formatCurrency(payslip.reserveContributionAmount, payslip.displayCurrency)} foram para a reserva e ${formatCurrency(payslip.balanceCreditAmount, payslip.displayCurrency)} para o saldo.`,
+      }))} />
+    </>
   )
 }

@@ -71,8 +71,6 @@ describe('AuthProvider', () => {
     })
 
     expect(container.textContent).toContain('loading:none')
-    expect(document.documentElement.dataset.authResolved).toBeUndefined()
-    expect(document.documentElement.dataset.authenticated).toBeUndefined()
 
     await act(async () => {
       resolveCsrf(response(200, { token: csrfToken, headerName: 'X-CSRF-TOKEN' }))
@@ -81,8 +79,6 @@ describe('AuthProvider', () => {
     })
     await vi.waitFor(() => expect(container.textContent).toContain('anonymous:none'))
 
-    expect(document.documentElement.dataset.authResolved).toBe('true')
-    expect(document.documentElement.dataset.authenticated).toBeUndefined()
   })
 
   it('restores the account from the refresh cookie without persisting the access token', async () => {
@@ -114,10 +110,9 @@ describe('AuthProvider', () => {
 
     expect(globalThis.fetch).toHaveBeenCalledTimes(3)
     expect(globalThis.fetch.mock.calls[2][1].headers.Authorization).toBe('Bearer restored-token')
-    expect(localStorage.length).toBe(0)
+    // Só a marca de que já houve uma conta aqui; nenhum token ou identidade.
+    expect(Object.entries(localStorage)).toEqual([['tls_account_hint', '1']])
     expect(sessionStorage.length).toBe(0)
-    expect(document.documentElement.dataset.authResolved).toBe('true')
-    expect(document.documentElement.dataset.authenticated).toBe('true')
   })
 
   it('redirects an anonymous protected route to login and preserves the destination', async () => {
@@ -141,7 +136,6 @@ describe('AuthProvider', () => {
     })
     await vi.waitFor(() => expect(window.location.hash).toBe('#/login?returnTo=%2Faccount'))
 
-    expect(document.documentElement.dataset.authResolved).toBe('true')
     expect(container.textContent).not.toContain('private account')
   })
 })

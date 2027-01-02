@@ -5,8 +5,10 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.jsx'
 import { ConfirmProvider } from './components/ConfirmProvider.jsx'
-import { TUTORIAL_STEPS, TUTORIAL_STORAGE_KEY, TutorialProvider } from './components/GuidedTutorial.jsx'
+import { TUTORIAL_STORAGE_KEY, TutorialProvider, tutorialStepsForGame } from './components/GuidedTutorial.jsx'
 import { ToastProvider } from './components/ToastProvider.jsx'
+import { createCareerTableRows } from './lib/csv.js'
+import { loadPhase1State } from './lib/phase1.js'
 import { ACTIVE_CAREER_KEY, CAREERS_KEY, createCareer, ETS2_CAREERS_KEY } from './lib/storage.js'
 
 const premiumMocks = vi.hoisted(() => ({
@@ -93,24 +95,23 @@ describe('career card navigation', () => {
     expect(card).not.toBeNull()
 
     await act(async () => {
-      card.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      card.click()
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
     })
 
     expect(localStorage.getItem(ACTIVE_CAREER_KEY)).toBe(career.id)
     expect(window.location.hash).toBe(`#/phases?career=${career.id}`)
   })
 
-  it('supports keyboard opening from the focused career card', async () => {
+  it('uses a real link for the career card, so keyboard and new tabs work', async () => {
     const career = seedCareer()
     await renderCareers()
     const card = document.querySelector(`[aria-label="Abrir carreira ${career.driverName}"]`)
 
-    await act(async () => {
-      card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-    })
-
-    expect(localStorage.getItem(ACTIVE_CAREER_KEY)).toBe(career.id)
-    expect(window.location.hash).toBe(`#/phases?career=${career.id}`)
+    expect(card.tagName).toBe('A')
+    expect(card.getAttribute('href')).toBe(`#/phases?career=${career.id}`)
+    card.focus()
+    expect(document.activeElement).toBe(card)
   })
 
   it('keeps Phase 2 blocked before the first owned truck is acquired', async () => {
@@ -230,8 +231,44 @@ describe('career card navigation', () => {
     })
 
     expect(window.location.hash).toContain('#/phases?career=')
-    expect(document.querySelector('.guided-tutorial-popover')?.textContent).toContain('As fases da sua carreira')
+    expect(document.querySelector('.guided-tutorial-popover')?.textContent).toContain('Você começa como empregado')
     expect(JSON.parse(sessionStorage.getItem(TUTORIAL_STORAGE_KEY))).toMatchObject({ index: 0 })
+    expect(JSON.parse(localStorage.getItem(CAREERS_KEY))).toHaveLength(1)
+  })
+
+  it('keeps the values already edited when the city changes', async () => {
+    window.location.hash = '#/new'
+    await act(async () => {
+      root.render(createElement(ToastProvider, null, createElement(ConfirmProvider, null, createElement(TutorialProvider, null, createElement(App)))))
+    })
+    const field = (text) => document.getElementById([...document.querySelectorAll('.setup-costs label')].find((label) => label.textContent.includes(text)).htmlFor)
+
+    setSelectValue(document.querySelector('#career-state'), 'TX')
+    setInputValue(document.querySelector('.react-city-autocomplete input'), 'Dallas, TX')
+    const rentInDallas = field('Primeiro mês de aluguel').value
+    setInputValue(field('Dinheiro ao chegar'), '9.000,00')
+    setInputValue(document.querySelector('.react-city-autocomplete input'), 'Dalhart, TX')
+
+    expect(field('Dinheiro ao chegar').value).toBe('9.000,00')
+    expect(field('Primeiro mês de aluguel').value).not.toBe(rentInDallas)
+  })
+
+  it('asks before importing a career that is already on the list', async () => {
+    const career = seedCareer()
+    await renderCareers()
+    const csv = createCareerTableRows([{ career: { ...career, gameId: 'ats', stateCode: 'CA', stateName: 'California', currency: 'USD' }, state: loadPhase1State(career.id) }], 'ats')
+      .map((row) => row.map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')
+    const file = Object.assign(new File([csv], 'carreira.csv'), { text: async () => csv })
+    const input = document.querySelector('input[type="file"]')
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+      await new Promise((resolve) => window.setTimeout(resolve, 50))
+    })
+
+    const dialog = document.querySelector('[role="alertdialog"]')
+    expect(dialog.textContent).toContain('Você já tem esta carreira')
+    await act(async () => dialog.querySelector('.react-confirm-cancel').click())
     expect(JSON.parse(localStorage.getItem(CAREERS_KEY))).toHaveLength(1)
   })
 
@@ -388,8 +425,9 @@ describe('career card navigation', () => {
       root.render(createElement(ToastProvider, null, createElement(ConfirmProvider, null, createElement(TutorialProvider, null, createElement(App)))))
     })
 
-    for (let index = 0; index < TUTORIAL_STEPS.length; index += 1) {
-      const step = TUTORIAL_STEPS[index]
+    const steps = tutorialStepsForGame('ats')
+    for (let index = 0; index < steps.length; index += 1) {
+      const step = steps[index]
       await act(async () => {
         await Promise.resolve()
         await new Promise((resolve) => window.setTimeout(resolve, 0))
@@ -399,7 +437,7 @@ describe('career card navigation', () => {
       expect(dialog?.textContent, `conteúdo da etapa ${step.id}`).toContain(step.title)
       expect(document.querySelector(`[data-tour="${step.target}"]`), `alvo da etapa ${step.id}`).not.toBeNull()
 
-      const actionLabel = index === TUTORIAL_STEPS.length - 1 ? 'Concluir tutorial' : 'Próximo'
+      const actionLabel = index === steps.length - 1 ? 'Concluir tutorial' : 'Próximo'
       const action = [...dialog.querySelectorAll('button')].find((button) => button.textContent === actionLabel)
       await act(async () => {
         action.click()

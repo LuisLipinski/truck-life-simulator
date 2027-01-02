@@ -5,7 +5,11 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE_URL } from '../../lib/authApi.js'
 import { clearAccessSession, getAccessSession, setAccessSession } from '../../lib/authSession.js'
+import { ConfirmProvider } from '../ConfirmProvider.jsx'
+import { ToastProvider } from '../ToastProvider.jsx'
 import AccountPage from './AccountPage.jsx'
+
+const page = (props) => <ToastProvider><ConfirmProvider><AccountPage {...props} /></ConfirmProvider></ToastProvider>
 
 const { authState } = vi.hoisted(() => ({
   authState: {
@@ -71,7 +75,7 @@ beforeEach(() => {
   authState.logout.mockClear()
   clearAccessSession()
   setAccessSession({ accessToken: 'current-access-token', tokenType: 'Bearer', expiresIn: 600 })
-  act(() => root.render(<AccountPage />))
+  act(() => root.render(page()))
 })
 
 afterEach(() => {
@@ -85,17 +89,19 @@ afterEach(() => {
 })
 
 describe('My Account status', () => {
-  it('explains an account that signed in without confirming the e-mail', () => {
-    const activeUser = authState.user
-    authState.user = { ...activeUser, status: 'PENDING_VERIFICATION', emailVerified: false }
-    try {
-      act(() => root.render(<AccountPage key="pending" />))
+  it('shows who is signed in without technical status codes', () => {
+    expect(container.textContent).toContain('Road Driver')
+    expect(container.textContent).toContain('driver@example.com. Conta criada em 24 de agosto de 2026')
+    expect(container.textContent).not.toContain('ACTIVE')
+  })
 
-      expect(container.textContent).toContain('Ativa (e-mail não confirmado)')
-      expect(container.textContent).not.toContain('PENDING_VERIFICATION')
-    } finally {
-      authState.user = activeUser
-    }
+  it('signs out and goes back to the home page', async () => {
+    window.location.hash = '#/account'
+    const button = [...container.querySelectorAll('button')].find((item) => item.textContent === 'Sair da conta')
+    await act(async () => button.click())
+
+    expect(authState.logout).toHaveBeenCalledTimes(1)
+    expect(window.location.hash).toBe('#/')
   })
 })
 
@@ -133,7 +139,7 @@ describe('My Account password change', () => {
     )
     expect(authState.logout).not.toHaveBeenCalled()
     expect(getAccessSession()).toMatchObject({ accessToken: 'current-access-token' })
-    expect(container.textContent).toContain('Você continua conectado nesta sessão')
+    expect(container.textContent).toContain('Senha alterada. Você continua conectado aqui')
     expect(container.querySelector('#account-current-password').value).toBe('')
     expect(container.querySelector('#account-new-password').value).toBe('')
     expect(container.querySelector('#account-confirm-password').value).toBe('')
@@ -151,7 +157,7 @@ describe('My Account password change', () => {
 
     await submitPasswordForm()
 
-    expect(container.textContent).toContain('A senha atual informada está incorreta.')
+    expect(container.textContent).toContain('A senha atual está incorreta.')
     expect(authState.logout).not.toHaveBeenCalled()
   })
 })

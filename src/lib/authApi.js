@@ -1,4 +1,5 @@
 import { clearAccessSession, getAccessSession, setAccessSession } from './authSession.js'
+import { apiMessage } from './apiMessages.js'
 import { beginBackendActivity } from './backendActivity.js'
 
 const DEFAULT_API_BASE_URL = 'https://truck-life-simulator-api.onrender.com'
@@ -55,7 +56,7 @@ async function requestOnce(path, options = {}) {
         body: hasBody ? JSON.stringify(options.body) : undefined,
       })
     } catch (cause) {
-      throw new ApiProblemError('A API não pôde ser acessada.', {
+      throw new ApiProblemError('Não foi possível falar com o servidor. Confira sua conexão e tente de novo.', {
         status: 0,
         code: 'API_UNAVAILABLE',
         cause,
@@ -64,7 +65,7 @@ async function requestOnce(path, options = {}) {
 
     const payload = await readPayload(response)
     if (!response.ok) {
-      throw new ApiProblemError(payload?.detail || 'A solicitação não pôde ser concluída.', {
+      throw new ApiProblemError(apiMessage(payload), {
         status: response.status,
         code: payload?.code || `HTTP_${response.status}`,
         correlationId: payload?.correlationId,

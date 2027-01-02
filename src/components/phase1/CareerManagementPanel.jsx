@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { describeMarketFactor } from '../../config/cityMarkets.js'
 import { formatMoney, getGame } from '../../config/games.js'
 import { ApiProblemError } from '../../lib/authApi.js'
 import { careerApi } from '../../lib/careerApi.js'
@@ -9,22 +10,11 @@ import CityAutocomplete from '../CityAutocomplete.jsx'
 import { useConfirm } from '../ConfirmProvider.jsx'
 import { useGame } from '../GameContext.jsx'
 import { useToast } from '../ToastProvider.jsx'
+import { Field } from '../ui/Field.jsx'
 
 const DEFAULT_EFFECTIVE_DAY = WEEKDAY_OPTIONS[0].value
 
-function marketFactorText(factor) {
-  const percentage = Math.round((Number(factor || 1) - 1) * 100)
-  if (!percentage) return 'referência da sede'
-  return `${Math.abs(percentage)}% ${percentage > 0 ? 'acima' : 'abaixo'} da referência da sede`
-}
-
-function WeekdaySelect({ id, value, onChange }) {
-  return (
-    <select id={id} value={value} onChange={onChange} required>
-      {WEEKDAY_OPTIONS.map((day) => <option key={day.value} value={day.value}>{day.label}</option>)}
-    </select>
-  )
-}
+const WEEKDAYS = WEEKDAY_OPTIONS.map((day) => <option key={day.value} value={day.value}>{day.label}</option>)
 
 export default function CareerManagementPanel({ career, onUpdateProfile, onChangeEmployer, onChangeBase, initialMode = 'driver', lockedMode = false }) {
   const game = useGame()
@@ -88,20 +78,20 @@ export default function CareerManagementPanel({ career, onUpdateProfile, onChang
       } catch {
         // A mensagem de conflito continua sendo mais útil que uma segunda falha de refresh.
       }
-      toast.error('A carreira mudou no servidor enquanto esta tela estava aberta. Os dados foram recarregados; confira e tente novamente.', {
-        title: 'Carreira atualizada',
+      toast.error('A carreira mudou enquanto esta tela estava aberta. Os dados já foram atualizados; confira e tente de novo.', {
+        title: 'Dados atualizados',
       })
       return
     }
-    toast.error(error?.message || 'Não foi possível atualizar a carreira no servidor.', {
-      title: 'Alteração não concluída',
+    toast.error(error?.message || 'Tente de novo em instantes.', {
+      title: 'A alteração não foi salva',
     })
   }
 
   function requireServerReady() {
     if (!career.serverBacked || serverReady) return true
-    toast.error('A carreira está vinculada à sua conta, mas o perfil server-side ainda não foi carregado. Recarregue a página e tente novamente.', {
-      title: 'Servidor ainda não sincronizado',
+    toast.error('Os dados da sua conta ainda estão carregando. Espere um instante e tente de novo.', {
+      title: 'Carreira carregando',
     })
     return false
   }
@@ -118,11 +108,11 @@ export default function CareerManagementPanel({ career, onUpdateProfile, onChang
       return
     }
     if (target === 'driver' && nextName === currentName) {
-      toast.info('Nenhuma alteração no nome para salvar.')
+      toast.info('O nome continua o mesmo.')
       return
     }
     if (target === 'biography' && nextBio === currentBio) {
-      toast.info('Nenhuma alteração na biografia para salvar.')
+      toast.info('A biografia continua a mesma.')
       return
     }
     if (!career.serverBacked) {
@@ -140,8 +130,8 @@ export default function CareerManagementPanel({ career, onUpdateProfile, onChang
       })
       await refreshServerCareer(response)
       toast.success(target === 'driver'
-        ? 'Nome do motorista atualizado no servidor.'
-        : 'Biografia atualizada no servidor.')
+        ? 'Nome atualizado.'
+        : 'Biografia atualizada.')
     } catch (error) {
       await handleServerError(error)
     } finally {
@@ -157,13 +147,13 @@ export default function CareerManagementPanel({ career, onUpdateProfile, onChang
       return
     }
     if (nextCompany === career.company) {
-      toast.info('A empresa informada já é a empregadora atual.')
+      toast.info('Você já trabalha nesta empresa.')
       return
     }
     const effectiveDayLabel = weekdayLabel(companyEffectiveDay)
     const confirmed = await confirm({
       title: 'Confirmar troca de empresa?',
-      message: `A partir de ${effectiveDayLabel}, a empregadora atual será “${nextCompany}”. “${career.company || 'Não informada'}” continuará preservada nas viagens e nos holerites anteriores.`,
+      message: `A partir de ${effectiveDayLabel}, você trabalha na ${nextCompany}. Viagens e holerites antigos continuam com ${career.company || 'a empresa anterior'}.`,
       confirmLabel: 'Trocar empresa',
       tone: 'warning',
     })
@@ -186,7 +176,7 @@ export default function CareerManagementPanel({ career, onUpdateProfile, onChang
       await refreshServerCareer(response)
       setCompany('')
       setCompanyEffectiveDay(DEFAULT_EFFECTIVE_DAY)
-      toast.success(`Empresa alterada para ${nextCompany} no servidor. Os registros anteriores foram preservados.`)
+      toast.success(`Agora você trabalha na ${nextCompany}.`)
     } catch (error) {
       await handleServerError(error)
     } finally {
@@ -203,17 +193,17 @@ export default function CareerManagementPanel({ career, onUpdateProfile, onChang
     }
     const expectedSuffix = game.id === 'ets2' ? `, ${baseGame.countryName}` : `, ${baseGame.stateCode}`
     if (!nextCity.endsWith(expectedSuffix)) {
-      toast.error(`A cidade-base precisa pertencer ${game.id === 'ets2' ? `ao país ${baseGame.countryName}` : `ao estado ${baseGame.stateName}`}. Para cidades de mod, use o formato “Cidade${expectedSuffix}”.`)
+      toast.error(`A cidade precisa ficar em ${game.id === 'ets2' ? baseGame.countryName : baseGame.stateName}. Para uma cidade de mod, escreva “Cidade${expectedSuffix}”.`)
       return
     }
     if (baseLocationCode === currentLocationCode && nextCity === career.city) {
-      toast.info('A sede e a cidade informadas já formam a base atual.')
+      toast.info('Esta já é a sua base.')
       return
     }
     const effectiveDayLabel = weekdayLabel(baseEffectiveDay)
     const confirmed = await confirm({
       title: 'Confirmar mudança de base?',
-      message: `A base mudará de “${career.city}” para “${nextCity}” a partir de ${effectiveDayLabel}. Impostos, salários e despesas padrão novos valerão para os próximos cálculos; períodos já fechados manterão seus snapshots.`,
+      message: `De ${career.city} para ${nextCity}, a partir de ${effectiveDayLabel}. Impostos, salários e contas passam a seguir a nova cidade. Períodos já fechados não mudam.`,
       confirmLabel: 'Mudar base',
       tone: 'warning',
     })
@@ -243,7 +233,7 @@ export default function CareerManagementPanel({ career, onUpdateProfile, onChang
       })
       await refreshServerCareer(response)
       setBaseEffectiveDay(DEFAULT_EFFECTIVE_DAY)
-      toast.success(`Base alterada para ${nextCity} no servidor. Os próximos cálculos usarão o novo contexto.`)
+      toast.success(`Sua base agora é ${nextCity}.`)
     } catch (error) {
       await handleServerError(error)
     } finally {
@@ -251,105 +241,66 @@ export default function CareerManagementPanel({ career, onUpdateProfile, onChang
     }
   }
 
-  const editorCopy = {
-    driver: {
-      eyebrow: 'Perfil do motorista',
-      title: 'Editar nome do motorista',
-      description: 'Altere somente o nome exibido na carreira.',
-    },
-    biography: {
-      eyebrow: 'Perfil do motorista',
-      title: 'Editar biografia',
-      description: 'Altere somente a biografia exibida no cabeçalho da carreira.',
-    },
-    employer: {
-      eyebrow: 'Vínculo profissional',
-      title: 'Trocar empresa',
-      description: 'A nova empresa vale somente a partir do momento operacional escolhido.',
-    },
-    base: {
-      eyebrow: 'Sede da carreira',
-      title: 'Mudar base',
-      description: 'A nova base e suas regras financeiras valem somente a partir do momento operacional escolhido.',
-    },
-  }[mode] || {
-    eyebrow: 'Perfil e vínculos',
-    title: 'Gerenciar carreira',
-    description: 'Correções e mudanças ficam registradas sem alterar viagens ou holerites anteriores.',
-  }
+  const titles = { driver: 'Editar nome do motorista', biography: 'Editar biografia', employer: 'Trocar empresa', base: 'Mudar base' }
+  const blocked = saving || (career.serverBacked && !serverReady)
+  const modes = [['driver', 'Nome'], ['biography', 'Biografia'], ['employer', 'Empresa'], ['base', 'Base']]
 
   return (
-    <section className="panel career-management-panel" data-tour="career-management">
-      <div className="section-heading compact-heading">
-        <span className="eyebrow">{editorCopy.eyebrow}</span>
-        <h2>{editorCopy.title}</h2>
-        <p>{editorCopy.description}</p>
-        {career.serverBacked && (
-          <small>
-            {serverReady
-              ? 'Esta carreira está vinculada à sua conta e as alterações são gravadas no servidor.'
-              : 'Esta carreira está vinculada à sua conta. Aguardando sincronização do perfil server-side.'}
-          </small>
-        )}
-      </div>
-      {!lockedMode && <div className="career-management-tabs" role="tablist" aria-label="Alterações da carreira">
-        <button className={mode === 'driver' ? 'active' : ''} type="button" role="tab" aria-selected={mode === 'driver'} aria-controls="career-driver-editor" onClick={() => setMode('driver')}>Nome</button>
-        <button className={mode === 'biography' ? 'active' : ''} type="button" role="tab" aria-selected={mode === 'biography'} aria-controls="career-biography-editor" onClick={() => setMode('biography')}>Biografia</button>
-        <button className={mode === 'employer' ? 'active' : ''} type="button" role="tab" aria-selected={mode === 'employer'} aria-controls="career-employer-editor" onClick={() => setMode('employer')}>Empresa</button>
-        <button className={mode === 'base' ? 'active' : ''} type="button" role="tab" aria-selected={mode === 'base'} aria-controls="career-base-editor" onClick={() => setMode('base')}>Base</button>
-      </div>}
-
-      {mode === 'driver' && <form className="career-change-form" id="career-driver-editor" role="tabpanel" onSubmit={(event) => submitProfile(event, 'driver')}>
-        <label htmlFor="career-edit-driver">Nome do motorista</label>
-        <input id="career-edit-driver" value={driverName} maxLength="100" onChange={(event) => setDriverName(event.target.value)} required />
-        <button className="button primary compact" type="submit" disabled={saving || (career.serverBacked && !serverReady)}>{saving ? 'Salvando...' : 'Salvar nome'}</button>
-      </form>}
-
-      {mode === 'biography' && <form className="career-change-form" id="career-biography-editor" role="tabpanel" onSubmit={(event) => submitProfile(event, 'biography')}>
-        <label htmlFor="career-edit-bio">Biografia</label>
-        <textarea id="career-edit-bio" value={bio} maxLength="800" onChange={(event) => setBio(event.target.value)} placeholder="Deixe vazio para remover a biografia." />
-        <button className="button primary compact" type="submit" disabled={saving || (career.serverBacked && !serverReady)}>{saving ? 'Salvando...' : 'Salvar biografia'}</button>
-      </form>}
-
-      {mode === 'employer' && <form className="career-change-form" id="career-employer-editor" role="tabpanel" onSubmit={submitEmployer}>
-        <div className="career-current-value"><span>Empresa atual</span><strong>{career.company || '—'}</strong></div>
-        <label htmlFor="career-new-company">Nova empresa</label>
-        <input id="career-new-company" value={company} maxLength="140" onChange={(event) => setCompany(event.target.value)} placeholder={`Ex.: ${game.companyPlaceholder}`} required />
-        <div className="career-effective-change">
-          <strong>Quando a troca passa a valer?</strong>
-          <span>Como a carreira não usa datas de calendário do jogo, escolha o dia da semana operacional em que a nova empresa começa a valer.</span>
-          <label htmlFor="career-company-day">Válida a partir de</label>
-          <WeekdaySelect id="career-company-day" value={companyEffectiveDay} onChange={(event) => setCompanyEffectiveDay(event.target.value)} />
+    <section className="career-management-panel">
+      <header className="panel-heading">
+        <h2>{titles[mode]}</h2>
+        {mode === 'employer' && <p>Hoje você trabalha na {career.company || 'empresa não informada'}. Viagens e holerites antigos continuam com ela.</p>}
+        {mode === 'base' && <p>Hoje sua base é {career.city || 'não informada'}. Saldo, viagens e períodos fechados não mudam.</p>}
+        {career.serverBacked && !serverReady && <p role="status">Carregando os dados da sua conta…</p>}
+      </header>
+      {!lockedMode && (
+        <div className="phase1-subtabs" role="tablist" aria-label="Alterações da carreira">
+          {modes.map(([id, label]) => <button key={id} className={mode === id ? 'active' : ''} type="button" role="tab" aria-selected={mode === id} aria-controls={`career-${id}-editor`} onClick={() => setMode(id)}>{label}</button>)}
         </div>
-        <small>Viagens e holerites anteriores continuam vinculados à empresa antiga.</small>
-        <button className="button primary compact" type="submit" disabled={saving || (career.serverBacked && !serverReady)}>{saving ? 'Salvando...' : 'Trocar empresa'}</button>
-      </form>}
+      )}
 
-      {mode === 'base' && <form className="career-change-form" id="career-base-editor" role="tabpanel" onSubmit={submitBase}>
-        <div className="two-columns">
-          <div>
-            <label htmlFor="career-new-location">{game.id === 'ets2' ? 'Novo país-sede' : 'Novo estado-sede'}</label>
-            <select id="career-new-location" value={baseLocationCode} onChange={(event) => { setBaseLocationCode(event.target.value); setBaseCity('') }} required>
-              <option value="">Selecione</option>
-              {(game.id === 'ets2' ? game.countryOptions : game.stateOptions).map((location) => <option value={location.code} key={location.code}>{game.id === 'ets2' ? `${location.flag} ` : ''}{location.name}</option>)}
-            </select>
+      {mode === 'driver' && (
+        <form className="career-change-form" id="career-driver-editor" role={lockedMode ? undefined : 'tabpanel'} onSubmit={(event) => submitProfile(event, 'driver')}>
+          <Field label="Nome do motorista"><input id="career-edit-driver" value={driverName} maxLength="100" onChange={(event) => setDriverName(event.target.value)} required /></Field>
+          <button className="button primary" type="submit" disabled={blocked}>{saving ? 'Salvando…' : 'Salvar nome'}</button>
+        </form>
+      )}
+
+      {mode === 'biography' && (
+        <form className="career-change-form" id="career-biography-editor" role={lockedMode ? undefined : 'tabpanel'} onSubmit={(event) => submitProfile(event, 'biography')}>
+          <Field label="Biografia" hint="Deixe em branco para remover."><textarea id="career-edit-bio" value={bio} maxLength="800" onChange={(event) => setBio(event.target.value)} /></Field>
+          <button className="button primary" type="submit" disabled={blocked}>{saving ? 'Salvando…' : 'Salvar biografia'}</button>
+        </form>
+      )}
+
+      {mode === 'employer' && (
+        <form className="career-change-form" id="career-employer-editor" role={lockedMode ? undefined : 'tabpanel'} onSubmit={submitEmployer}>
+          <Field label="Nova empresa"><input id="career-new-company" value={company} maxLength="140" onChange={(event) => setCompany(event.target.value)} placeholder={`Ex.: ${game.companyPlaceholder}`} required /></Field>
+          <Field label="Quando a troca passa a valer?" hint={`O ${game.shortName} não tem calendário, então vale o dia da semana.`}>
+            <select id="career-company-day" value={companyEffectiveDay} onChange={(event) => setCompanyEffectiveDay(event.target.value)} required>{WEEKDAYS}</select>
+          </Field>
+          <button className="button primary" type="submit" disabled={blocked}>{saving ? 'Salvando…' : 'Trocar empresa'}</button>
+        </form>
+      )}
+
+      {mode === 'base' && (
+        <form className="career-change-form" id="career-base-editor" role={lockedMode ? undefined : 'tabpanel'} onSubmit={submitBase}>
+          <div className="field-grid">
+            <Field label={game.id === 'ets2' ? 'Novo país-sede' : 'Novo estado-sede'}>
+              <select id="career-new-location" value={baseLocationCode} onChange={(event) => { setBaseLocationCode(event.target.value); setBaseCity('') }} required>
+                <option value="">Escolha</option>
+                {(game.id === 'ets2' ? game.countryOptions : game.stateOptions).map((location) => <option value={location.code} key={location.code}>{game.id === 'ets2' ? `${location.flag} ` : ''}{location.name}</option>)}
+              </select>
+            </Field>
+            <CityAutocomplete value={baseCity} onChange={setBaseCity} label="Nova cidade-base" required cities={baseGame.baseCities || []} disabled={!baseLocationCode} placeholder="Digite para buscar" hint={baseLocationCode ? `${baseGame.cityMarketLabel}: custos ${describeMarketFactor(baseGame.cityCostFactor, game.id)}, salários ${describeMarketFactor(baseGame.citySalaryFactor, game.id)}.` : ''} />
           </div>
-          <CityAutocomplete value={baseCity} onChange={setBaseCity} label="Nova cidade-base" required cities={baseGame.baseCities || []} disabled={!baseLocationCode} placeholder={baseGame.cityPlaceholder} />
-        </div>
-        <div className="career-effective-change">
-          <strong>Quando a mudança passa a valer?</strong>
-          <span>Como a carreira não usa datas de calendário do jogo, escolha o dia da semana operacional em que a nova base começa a valer.</span>
-          <label htmlFor="career-base-day">Válida a partir de</label>
-          <WeekdaySelect id="career-base-day" value={baseEffectiveDay} onChange={(event) => setBaseEffectiveDay(event.target.value)} />
-        </div>
-        {baseLocationCode && <div className="career-base-preview">
-          <strong>{baseGame.cityMarketLabel}</strong>
-          <span>Custos: {marketFactorText(baseGame.cityCostFactor)} • salários: {marketFactorText(baseGame.citySalaryFactor)}</span>
-          <span>Moeda fiscal {baseGame.baseCurrency}; carreira permanece em {baseGame.currency}{baseGame.currency !== baseGame.baseCurrency ? ` (1 ${baseGame.baseCurrency} = ${formatMoney(baseGame.exchangeRate, baseGame)})` : ''}.</span>
-        </div>}
-        <small>Despesas padrão abertas passam ao perfil novo; saldo, histórico, viagens e holerites fechados não são recalculados.</small>
-        <button className="button primary compact" type="submit" disabled={saving || (career.serverBacked && !serverReady)}>{saving ? 'Salvando...' : 'Mudar base'}</button>
-      </form>}
+          <Field label="Quando a mudança passa a valer?" hint={`O ${game.shortName} não tem calendário, então vale o dia da semana.`}>
+            <select id="career-base-day" value={baseEffectiveDay} onChange={(event) => setBaseEffectiveDay(event.target.value)} required>{WEEKDAYS}</select>
+          </Field>
+          {baseLocationCode && baseGame.currency !== baseGame.baseCurrency && <p className="form-hint">As regras passam a ser calculadas em {baseGame.baseCurrency}. A carreira continua em {baseGame.currency} (1 {baseGame.baseCurrency} = {formatMoney(baseGame.exchangeRate, baseGame)}).</p>}
+          <button className="button primary" type="submit" disabled={blocked}>{saving ? 'Salvando…' : 'Mudar base'}</button>
+        </form>
+      )}
     </section>
   )
 }

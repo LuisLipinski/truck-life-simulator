@@ -21,13 +21,13 @@ export function weeklyMileageData(trips = []) {
 export default function MileageChart({ trips }) {
   const game = useGame()
   return (
-    <section className="career-charts-grid diary-charts-grid" aria-label="Gráficos do Diário de Bordo">
+    <section className="career-charts-grid" aria-label="Distância por semana">
       <BarChart
         title={`${game.distanceName[0].toUpperCase() + game.distanceName.slice(1)} por semana`}
-        description={`Compara os ${game.distanceName} registrados nas últimas semanas da carreira, incluindo a semana atual.`}
+        description="As últimas oito semanas com viagens, incluindo a atual."
         data={weeklyMileageData(trips)}
         formatValue={(value) => formatDistance(value, game)}
-        emptyText={`Registre viagens para começar a acompanhar os ${game.distanceName} por semana.`}
+        emptyText="Registre a primeira viagem para ver o gráfico."
       />
     </section>
   )

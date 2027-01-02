@@ -156,4 +156,30 @@ describe('CSV backup integration', () => {
     expect(result.career).toMatchObject({ countryCode: 'GB', city: 'Londres, Reino Unido', cityMarketLabel: 'Mercado histórico', cityCostFactor: 1.19, citySalaryFactor: 1.07 })
     expect(result.state.closedWeeks[0]).toMatchObject({ city: 'Londres, Reino Unido', cityMarketLabel: 'Mercado histórico', cityCostFactor: 1.19, citySalaryFactor: 1.07 })
   })
+
+  it('imports the file of an account career as an independent local career, with its trips', () => {
+    const career = {
+      id: 'server-1', gameId: 'ats', driverName: 'Account Driver', city: 'Los Angeles, CA', company: 'Cloud Logistics',
+      stateCode: 'CA', stateName: 'California', currency: 'USD', baseCurrency: 'USD', exchangeRate: 1,
+      currentBalance: 1200, currentLevel: 1, bio: 'Salva na conta',
+      serverBacked: true, serverOnly: true, serverCareerId: 'server-1', serverVersion: 4, serverSyncStatus: 'ready', serverTripsStatus: 'ready',
+    }
+    const state = {
+      ...loadPhase1State('missing'),
+      balance: 1200,
+      trips: [{ id: 't1', serverTripId: 't1', serverBacked: true, version: 2, week: 1, origin: 'Los Angeles, CA', destination: 'San Diego, CA', miles: 120, type: 'Loaded', payCategory: 'normal' }],
+    }
+
+    const { career: imported } = importCareerCSVText(rowsToCsv(createCareerTableRows([{ career, state }], 'ats')), 'ats')
+    const saved = getCareer(imported.id)
+
+    expect(imported.id).not.toBe('server-1')
+    expect(saved).toMatchObject({ driverName: 'Account Driver', bio: 'Salva na conta' })
+    expect(saved.serverBacked).toBeFalsy()
+    expect(saved.serverCareerId).toBeUndefined()
+    const trips = loadPhase1State(imported.id).trips
+    expect(trips).toHaveLength(1)
+    expect(trips[0]).toMatchObject({ origin: 'Los Angeles, CA', miles: 120 })
+    expect(trips[0].serverBacked).toBeUndefined()
+  })
 })

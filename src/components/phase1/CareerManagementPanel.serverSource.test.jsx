@@ -154,6 +154,6 @@ describe('CareerManagementPanel server source', () => {
   it('blocks writes while an associated server career has not finished loading', () => {
     render(serverCareer({ serverVersion: null, serverSyncStatus: 'loading' }))
     expect(container.querySelector('#career-driver-editor button[type="submit"]').disabled).toBe(true)
-    expect(container.textContent).toContain('Aguardando sincronização do perfil server-side')
+    expect(container.textContent).toContain('Carregando os dados da sua conta…')
   })
 })

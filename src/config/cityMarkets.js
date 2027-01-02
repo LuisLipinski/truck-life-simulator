@@ -162,3 +162,11 @@ export function getCityMarketProfile(gameId = 'ats', city = '', snapshot = {}) {
     sources: CITY_MARKET_SOURCES[normalizedGameId],
   }
 }
+
+// "12% abaixo da média do estado", para custos e salários da cidade-base.
+export function describeMarketFactor(factor, gameId = 'ats') {
+  const percentage = Math.round((Number(factor || 1) - 1) * 100)
+  const reference = gameId === 'ets2' ? 'da média do país' : 'da média do estado'
+  if (percentage === 0) return `dentro ${reference}`
+  return `${Math.abs(percentage)}% ${percentage > 0 ? 'acima' : 'abaixo'} ${reference}`
+}

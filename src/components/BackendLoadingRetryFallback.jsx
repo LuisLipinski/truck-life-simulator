@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { subscribeBackendActivity } from '../lib/backendActivity.js'
 
-const LOADING_RETRY_DELAY_MS = 55_000
+const LOADING_RETRY_DELAY_MS = 200_000
 
 export default function BackendLoadingRetryFallback({ reload = () => window.location.reload() }) {
   const [active, setActive] = useState(false)
@@ -25,7 +25,7 @@ export default function BackendLoadingRetryFallback({ reload = () => window.loca
   return (
     <div className="backend-loading-retry-fallback" role="status" aria-live="polite">
       <p>Parece que o caminhão não quer pegar. Tente novamente.</p>
-      <button type="button" className="primary backend-loading-retry-button" onClick={reload}>
+      <button type="button" className="button secondary compact" onClick={reload}>
         Tentar novamente
       </button>
     </div>

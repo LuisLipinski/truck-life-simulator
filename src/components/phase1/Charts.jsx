@@ -1,9 +1,9 @@
 function compactNumber(value) {
   const number = Number(value || 0)
   const absolute = Math.abs(number)
-  if (absolute >= 1000000) return `${(number / 1000000).toFixed(1)}M`
-  if (absolute >= 1000) return `${(number / 1000).toFixed(1)}k`
-  return Number.isInteger(number) ? String(number) : number.toFixed(2)
+  if (absolute >= 1000000) return `${(number / 1000000).toFixed(1).replace('.', ',')} mi`
+  if (absolute >= 1000) return `${(number / 1000).toFixed(1).replace('.', ',')} mil`
+  return Number.isInteger(number) ? String(number) : number.toFixed(2).replace('.', ',')
 }
 
 function chartPoints(points, width, height, padding) {
@@ -37,7 +37,7 @@ export function LineChart({ title, description, data = [], formatValue = compact
   return (
     <section className="panel career-chart-card">
       <div className="career-chart-heading">
-        <div><span className="eyebrow">Tendência</span><h3>{title}</h3></div>
+        <h2>{title}</h2>
         {points.length > 0 && <strong>{formatValue(points.at(-1).value)}</strong>}
       </div>
       {description && <p className="career-chart-description">{description}</p>}
@@ -47,9 +47,6 @@ export function LineChart({ title, description, data = [], formatValue = compact
             <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
               <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} className="chart-axis" />
               <path d={path} className="chart-line" />
-              {positionedPoints.map((item, index) => (
-                <circle key={`${item.label}-${index}`} cx={item.x} cy={item.y} r="5" className="chart-dot" />
-              ))}
             </svg>
             <div className="career-line-hit-layer" aria-hidden="true">
               {positionedPoints.map((item, index) => {
@@ -64,6 +61,7 @@ export function LineChart({ title, description, data = [], formatValue = compact
                     aria-label={`${item.label}: ${formatValue(item.value)}`}
                     title={`${item.label}: ${formatValue(item.value)}`}
                   >
+                    <span className="chart-dot" />
                     <span className="career-chart-tooltip" role="tooltip">
                       <span>{item.label}</span>
                       <strong>{formatValue(item.value)}</strong>
@@ -85,12 +83,13 @@ export function BarChart({ title, description, data = [], formatValue = compactN
   const max = Math.max(0, ...rows.map((item) => Math.abs(Number(item.value || 0)))) || 1
   return (
     <section className="panel career-chart-card">
-      <div className="career-chart-heading"><div><span className="eyebrow">Comparativo</span><h3>{title}</h3></div></div>
+      <div className="career-chart-heading"><h2>{title}</h2></div>
       {description && <p className="career-chart-description">{description}</p>}
       {rows.length === 0 ? <div className="career-chart-empty">{emptyText}</div> : (
         <div className="career-bar-chart" role="img" aria-label={`${title}. ${rows.map((item) => `${item.label}: ${formatValue(item.value)}`).join(', ')}`}>
           {rows.map((item, index) => {
-            const width = Math.max(2, Math.abs(Number(item.value || 0)) / max * 100)
+            const value = Math.abs(Number(item.value || 0))
+            const width = value === 0 ? 0 : Math.max(2, value / max * 100)
             return (
               <div className="career-bar-row" key={`${item.label}-${index}`}>
                 <div className="career-bar-meta"><span>{item.label}</span><strong>{formatValue(item.value)}</strong></div>

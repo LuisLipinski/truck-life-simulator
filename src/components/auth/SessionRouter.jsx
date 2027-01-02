@@ -29,8 +29,7 @@ export default function SessionRouter({ children }) {
   }, [path, entitlements.status, entitlements.premiumRestrictionsEnabled])
 
   if (path === '/pricing') {
-    if (entitlements.status !== 'ready') return null
-    if (entitlements.premiumRestrictionsEnabled === false) return null
+    if (entitlements.status === 'ready' && entitlements.premiumRestrictionsEnabled === false) return null
     return <PlansPage />
   }
 
