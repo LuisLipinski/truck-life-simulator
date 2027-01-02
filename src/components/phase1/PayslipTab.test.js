@@ -106,6 +106,49 @@ describe('PayslipTab Level 1 route overrun', () => {
   })
 })
 
+describe('PayslipTab promotion in the middle of the period', () => {
+  const trip = (departureDay, arrivalDay, schedule, careerLevel, miles) => ({
+    week: 1, departureDay, arrivalDay, departureAt: schedule[0], arrivalAt: schedule[1], miles, type: 'Loaded', payCategory: 'normal', baseSnapshot: { careerLevel },
+  })
+
+  it('pays the salary until the promotion and the distance after it', async () => {
+    const { commit } = renderPayslip(baseState({
+      currentLevel: 2,
+      careerLevel: 2,
+      trips: [
+        trip('monday', 'tuesday', ['2000-01-03T09:00:00', '2000-01-04T15:00:00'], 1, 300),
+        trip('wednesday', 'wednesday', ['2000-01-05T08:00:00', '2000-01-05T12:00:00'], 2, 200),
+      ],
+    }))
+
+    // 850 x 2/5 de salário, 7 h de sobra na segunda e 7 h na terça, e 200 mi a 0,60.
+    expect(text()).toContain('Inclui US$ 340,00 de salário do Nível 1, até a promoção')
+    expect(text()).toContain('Inclui 14 h de Route Overrun a US$ 21,25/h: US$ 297,50')
+    expect(text()).toContain('200 mi pagos')
+    expect(text()).toContain('Horas trabalhadas')
+    expect(text()).toContain('US$ 757,50')
+
+    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Gerar holerite e depositar').click())
+    await act(async () => {
+      document.querySelector('.react-confirm-confirm').click()
+      await Promise.resolve()
+    })
+    const closed = commit.mock.calls[0][0].closedWeeks[0]
+    expect(closed).toMatchObject({ level: 2, gross: 757.5, promotionSalary: 340, perDiem: 160, miles: 500 })
+    expect(closed.desc).toContain('salário até a promoção e')
+  })
+
+  it('records the level of each week closed in a monthly payroll', async () => {
+    const { commit } = renderPayslip(baseState({ closedWeekLevels: { 1: 1 }, closedOperationalWeeks: [1], currentWeek: 2 }), vi.fn(), { gameId: 'ets2', countryCode: 'DE', city: 'Berlin, Alemanha' })
+    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Encerrar Semana 2').click())
+    await act(async () => {
+      document.querySelector('.react-confirm-confirm').click()
+      await Promise.resolve()
+    })
+    expect(commit.mock.calls[0][0].closedWeekLevels).toEqual({ 1: 1, 2: 1 })
+  })
+})
+
 describe('PayslipTab reserve automation', () => {
   it('transfers the configured amount after salary deposit without adding it to payslip lines', async () => {
     const state = baseState()

@@ -38,6 +38,17 @@ describe('tripWeek', () => {
     expect(overlappingTrip(null, saved)).toBeNull()
   })
 
+  it('keeps the driver busy until a trip of the previous week arrives', () => {
+    const schedule = (...args) => buildWeeklyDateTimeRange(...args)
+    const saved = [
+      { id: 1, week: 1, ...schedule('monday', '08:00', 'monday', '12:00') },
+      { id: 2, week: 2, ...schedule('sunday', '20:00', 'monday', '10:00') },
+    ]
+    expect(overlappingTrip(schedule('monday', '09:00', 'monday', '11:00'), saved, 3)?.id).toBe(2)
+    expect(overlappingTrip(schedule('monday', '10:00', 'monday', '11:00'), saved, 3)).toBeNull()
+    expect(overlappingTrip(schedule('monday', '09:00', 'monday', '11:00'), saved, 2)).toBeNull()
+  })
+
   it('formats durations without leftover zeros', () => {
     expect([45, 60, 495, 0].map(formatDuration)).toEqual(['45 min', '1 h', '8 h 15 min', '0 min'])
   })

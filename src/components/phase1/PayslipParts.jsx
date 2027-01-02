@@ -8,9 +8,16 @@ const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1)
 // Linhas do holerite. Valores zerados só aparecem quando ajudam a entender a conta.
 export function PayslipLines({ payslip, money }) {
   const game = useGame()
-  const { gross, overtime, taxes, benefits, net, perDiem, incidents, deposit } = payslip
+  const { gross, promotionSalary, overtime, taxes, benefits, net, perDiem, incidents, deposit } = payslip
   const rows = [
-    { label: 'Salário bruto', value: gross, detail: overtime?.minutes > 0 && `Inclui ${formatDuration(overtime.minutes)} de ${game.overtimeLabel} a ${money(overtime.rate)}/h: ${money(overtime.amount)}` },
+    {
+      label: 'Salário bruto',
+      value: gross,
+      detail: [
+        promotionSalary > 0 && `Inclui ${money(promotionSalary)} de salário do Nível 1, até a promoção`,
+        overtime?.minutes > 0 && `Inclui ${formatDuration(overtime.minutes)} de ${game.overtimeLabel} a ${money(overtime.rate)}/h: ${money(overtime.amount)}`,
+      ].filter(Boolean),
+    },
     ...taxes.map((tax) => ({ label: tax.label, value: -tax.amount })),
     benefits > 0 && { label: 'Outros descontos', value: -benefits },
     { label: 'Salário líquido', value: net, kind: 'total' },
@@ -21,7 +28,7 @@ export function PayslipLines({ payslip, money }) {
   return (
     <dl className="lines payslip-lines">
       {rows.map(({ label, value, detail, kind }) => (
-        <div className={kind} key={label}><dt>{label}{detail && <small>{detail}</small>}</dt><dd>{money(value)}</dd></div>
+        <div className={kind} key={label}><dt>{label}{[detail].flat().filter(Boolean).map((line) => <small key={line}>{line}</small>)}</dt><dd>{money(value)}</dd></div>
       ))}
     </dl>
   )

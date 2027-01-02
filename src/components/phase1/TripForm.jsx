@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { formatDistance, formatMoney } from '../../config/games.js'
 import {
-  currentWeekTrips,
   suggestedTripBreakMinutes,
   tripDistance,
   tripOdometerDistance,
@@ -117,6 +116,10 @@ export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefa
       }
       return 'Informe o dia da semana e o horário de saída e chegada.'
     }
+    const crossing = overlappingTrip(schedule, state.trips, state.currentWeek)
+    if (crossing) {
+      return `Você já estava na estrada nesse horário: ${crossing.origin} → ${crossing.destination}, de ${formatTripWeekMoment(crossing.departureDay, crossing.departureTime)} até ${formatTripWeekMoment(crossing.arrivalDay, crossing.arrivalTime)}${Number(crossing.week || 1) === state.currentWeek ? '' : ', na semana passada'}. Mude o horário ou, se a viagem já é da semana seguinte, feche esta no Holerite.`
+    }
     if (!trip.origin.trim() || !trip.destination.trim()) return 'Informe cidade de origem e destino.'
     if (!validDistance) return `Informe uma distância válida em ${game.distanceName}.`
     if (impossible) {
@@ -134,25 +137,6 @@ export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefa
     return null
   }
 
-  // Situações possíveis, mas quase sempre digitadas por engano: a pessoa decide.
-  function unusualSituations() {
-    const situations = []
-    const crossing = overlappingTrip(schedule, currentWeekTrips(state))
-    if (crossing) {
-      situations.push({
-        title: 'Duas viagens no mesmo horário?',
-        message: `Esta viagem cruza com ${crossing.origin} → ${crossing.destination}, que sai ${formatTripWeekMoment(crossing.departureDay, crossing.departureTime)} e chega ${formatTripWeekMoment(crossing.arrivalDay, crossing.arrivalTime)}.`,
-      })
-    }
-    if (trip.origin.trim().toLowerCase() === trip.destination.trim().toLowerCase()) {
-      situations.push({
-        title: 'Origem e destino iguais?',
-        message: `A viagem sai de ${trip.origin.trim()} e chega na mesma cidade, com ${formatDistance(distance, game)}.`,
-      })
-    }
-    return situations
-  }
-
   async function submit(event) {
     event.preventDefault()
     if (submitting) return
@@ -164,8 +148,14 @@ export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefa
       toast.error(problem)
       return
     }
-    for (const situation of unusualSituations()) {
-      const accepted = await confirm({ ...situation, confirmLabel: 'Registrar mesmo assim', tone: 'warning' })
+    // Acontece, mas quase sempre é engano de digitação: a pessoa decide.
+    if (trip.origin.trim().toLowerCase() === trip.destination.trim().toLowerCase()) {
+      const accepted = await confirm({
+        title: 'Origem e destino iguais?',
+        message: `A viagem sai de ${trip.origin.trim()} e chega na mesma cidade, com ${formatDistance(distance, game)}.`,
+        confirmLabel: 'Registrar mesmo assim',
+        tone: 'warning',
+      })
       if (!accepted) return
     }
 

@@ -64,12 +64,20 @@ export function formatTripWeekMoment(day, time) {
   return `${label}, ${time}`
 }
 
+const WEEK_MS = 7 * 86400000
+
 // As viagens guardam só dia da semana e hora, então duas delas se cruzam quando ocupam o mesmo trecho da semana.
-export function overlappingTrip(schedule, trips) {
+// A viagem que saiu na semana anterior ainda ocupa o começo desta, até chegar.
+export function overlappingTrip(schedule, trips, week = null) {
   const start = Date.parse(schedule?.departureAt)
   const end = Date.parse(schedule?.arrivalAt)
   if (!Number.isFinite(start) || !Number.isFinite(end)) return null
-  return (trips || []).find((trip) => Date.parse(trip?.departureAt) < end && Date.parse(trip?.arrivalAt) > start) || null
+  return (trips || []).find((trip) => {
+    const weeksAgo = week == null ? 0 : week - Number(trip?.week || 1)
+    if (weeksAgo !== 0 && weeksAgo !== 1) return false
+    const shift = weeksAgo * WEEK_MS
+    return Date.parse(trip?.departureAt) - shift < end && Date.parse(trip?.arrivalAt) - shift > start
+  }) || null
 }
 
 export function formatDuration(minutes) {

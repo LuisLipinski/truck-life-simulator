@@ -5,12 +5,14 @@ import {
   isTripWeekLocked,
   mileagePaySummary,
   perDiemDaysForTrips,
+  routeOverrunSummary,
   totalMiles,
   tripBreakMinutes,
   tripDistance,
   tripOdometerDistance,
   tripVehicleLabel,
 } from '../../lib/phase1.js'
+import { splitPayrollWork } from '../../lib/payrollWork.js'
 import { formatTripWeekMoment } from '../../lib/tripWeek.js'
 import { useGame } from '../GameContext.jsx'
 import PremiumGate from '../premium/PremiumGate.jsx'
@@ -29,9 +31,16 @@ function formatDateTime(value) {
 function WeekSummary({ state }) {
   const game = useGame()
   const trips = currentWeekTrips(state)
-  const pay = mileagePaySummary(trips, game)
-  const perDiem = perDiemDaysForTrips(trips).days
   const salaried = state.currentLevel <= 1
+  const monthly = game.payrollPeriod === 'monthly'
+  const { salariedTrips, mileageTrips, salaryShare } = splitPayrollWork([{ week: Number(state.currentWeek || 1), level: state.currentLevel }], trips)
+  const beforePromotion = salaried || salariedTrips.length === 0 ? null : {
+    distance: salariedTrips.reduce((sum, trip) => sum + tripDistance(trip), 0),
+    // No ETS2 o salário é do mês, então a parte dele só aparece no holerite.
+    salary: monthly ? 0 : (game.level1Gross * salaryShare) + routeOverrunSummary(salariedTrips, undefined, game.routeOverrunRate, game).pay,
+  }
+  const pay = mileagePaySummary(mileageTrips, game)
+  const perDiem = perDiemDaysForTrips(monthly ? mileageTrips : trips).days
   const paidCategories = Object.entries(pay.totals).filter(([, value]) => value > 0)
   return (
     <section className="panel week-summary">
@@ -41,9 +50,12 @@ function WeekSummary({ state }) {
         <div><dt>Distância na carreira</dt><dd>{formatDistance(totalMiles(state), game)}</dd></div>
         {salaried
           ? <div><dt>Salário {game.payrollPeriodLabel}</dt><dd>{formatMoney(game.level1Gross, game)}</dd></div>
-          : paidCategories.map(([category, value]) => <div key={category}><dt>{game.payLabels[category]}<small>{formatDistance(value, game)} a {formatMoney(game.payRates[category], game)}</small></dt><dd>{formatMoney(value * game.payRates[category], game)}</dd></div>)}
+          : <>
+            {beforePromotion && <div><dt>Antes da promoção<small>{formatDistance(beforePromotion.distance, game)}, {monthly ? 'pagos pelo salário do mês' : `salário do Nível 1 com ${game.overtimeLabel}`}</small></dt><dd>{monthly ? 'no holerite' : formatMoney(beforePromotion.salary, game)}</dd></div>}
+            {paidCategories.map(([category, value]) => <div key={category}><dt>{game.payLabels[category]}<small>{formatDistance(value, game)} a {formatMoney(game.payRates[category], game)}</small></dt><dd>{formatMoney(value * game.payRates[category], game)}</dd></div>)}
+          </>}
         {!salaried && perDiem > 0 && <div><dt>{game.perDiemLabel}<small>{perDiem} {perDiem === 1 ? 'dia' : 'dias'} a {formatMoney(game.perDiemRate, game)}</small></dt><dd>{formatMoney(perDiem * game.perDiemRate, game)}</dd></div>}
-        {!salaried && <div className="total"><dt>Bruto da semana</dt><dd>{formatMoney(pay.gross, game)}</dd></div>}
+        {!salaried && <div className="total"><dt>Bruto da semana</dt><dd>{formatMoney(pay.gross + (beforePromotion?.salary || 0), game)}</dd></div>}
       </dl>
       <p className="form-hint">{salaried
         ? `No Nível 1 o salário é fixo. A distância conta para a promoção.`

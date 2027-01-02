@@ -24,6 +24,7 @@ const MESSAGES = {
   PROMOTION_DISTANCE_REQUIRED: 'Ainda falta distância para esta promoção.',
   PHASE1_EMPLOYMENT_ENDED: 'Sua fase como empregado terminou. Não há mais viagens nem holerites de empregado nesta carreira.',
   TRIP_SCHEDULE_INVALID: 'A chegada precisa ser depois da saída. Se a viagem virar o dia, escolha o dia seguinte.',
+  TRIP_SCHEDULE_OVERLAP: 'Você já tem uma viagem nesse horário. Mude o horário ou, se a viagem é da semana seguinte, feche esta no Holerite.',
   TRIP_BREAK_INVALID: 'A pausa precisa ser menor que a duração da viagem.',
   TRIP_ODOMETER_INVALID: 'Confira o odômetro: a leitura final não pode ser menor que a inicial.',
   TRIP_PAYMENT_CATEGORY_INVALID: 'Esta categoria de pagamento não está liberada para o seu nível.',

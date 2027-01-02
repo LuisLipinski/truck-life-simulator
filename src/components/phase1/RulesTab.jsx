@@ -16,11 +16,14 @@ function levelsFor(game) {
       ets2
         ? `Passou de 8 horas líquidas no dia, conta hora extra de ${formatMoney(game.routeOverrunRate, game)}/h. Pausas não entram.`
         : `Jornada de segunda a sexta, das 7h às 15h30, com 30 min de refeição. Passou disso, o ${game.overtimeLabel} paga ${formatMoney(game.routeOverrunRate, game)}/h.`,
-      `Ainda sem ${game.perDiemLabel.toLowerCase()}, ${qualification.name} ou ${ets2 ? 'Euro Combi' : 'Doubles'}.`,
+      ets2
+        ? `Ainda sem ${game.perDiemLabel.toLowerCase()}, ${qualification.name} ou Euro Combi.`
+        : `${game.perDiemLabel} de ${formatMoney(game.perDiemRate, game)} por dia quando a viagem passa a noite fora. Ainda sem ${qualification.name} ou Doubles.`,
       `Para subir: ${formatDistance(level2Goal, game)}, ${game.promotionModules[0]} e ${formatMoney(level2Cost, game)}.`,
     ],
     [
       `Pagamento por distância: ${rate('normal')} com carga e ${rate('deadhead')} sem carga.`,
+      `A promoção vale dali em diante: as viagens que você já tinha feito no período continuam pagas pelo salário do Nível 1.`,
       ets2 ? 'Viagens internacionais, de vários dias, com cabine leito.' : 'Viagens interestaduais, de vários dias, com cabine leito.',
       `${game.perDiemLabel} de ${formatMoney(game.perDiemRate, game)} por dia quando a viagem passa a noite fora.`,
       ets2
@@ -89,6 +92,7 @@ export default function RulesTab({ level = 1 }) {
       <Rule title="Viagens" hint="distância, volta e semanas fechadas">
         <ul>
           <li>Viagens com e sem carga contam para a promoção.</li>
+          <li>Uma viagem só pode começar depois que a outra termina, mesmo que a outra tenha saído na semana passada.</li>
           <li>As cargas saem de uma filial da sua empresa. Sem carga de volta, volte vazio ou vá até outra filial.</li>
           <li>Depois que a semana fecha, as viagens dela não podem mais ser excluídas{monthly ? ', mesmo antes do holerite do mês' : ''}.</li>
           <li>Trocar de empresa ou de base vale dali em diante. Viagens e holerites antigos não mudam.</li>
@@ -100,6 +104,7 @@ export default function RulesTab({ level = 1 }) {
         <ul>
           <li>A reserva de emergência fica separada do saldo e rende 3,25% ao ano, aos poucos, a cada {monthly ? 'mês' : 'semana'} fechad{monthly ? 'o' : 'a'}.</li>
           <li>Multas e acidentes podem sair do saldo na hora ou do próximo holerite. Se o holerite não cobrir tudo, o resto fica para o seguinte.</li>
+          <li>Ao comprar o caminhão, você pede demissão. A empresa paga o que {game.countryName || game.stateName || 'a sede'} manda pagar nesse caso, como férias não tiradas, e o valor aparece na entrada da Fase 2.</li>
         </ul>
       </Rule>
 

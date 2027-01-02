@@ -5,6 +5,7 @@ describe('apiMessage', () => {
   it('answers in Portuguese for known problems', () => {
     expect(apiMessage({ code: 'VEHICLE_CASH_BALANCE_INSUFFICIENT', detail: 'The current career balance cannot cover the cash purchase price' }))
       .toContain('Seu saldo não cobre o preço do caminhão')
+    expect(apiMessage({ code: 'TRIP_SCHEDULE_OVERLAP' })).toContain('Você já tem uma viagem nesse horário')
     expect(apiMessage({ code: 'FINANCE_WEEK_CONFLICT', detail: 'x' })).toContain('Recarregue a página')
   })
 
