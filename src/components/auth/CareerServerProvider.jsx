@@ -20,7 +20,7 @@ import { CAREER_UPDATED_EVENT, getActiveCareerId } from '../../lib/storage.js'
 import LoadState from '../ui/LoadState.jsx'
 import { useAuth } from './AuthProvider.jsx'
 
-const CareerSyncContext = createContext({ ready: true, revision: 0, failedGames: [], retry: () => {} })
+const CareerSyncContext = createContext({ ready: true, revision: 0, account: null, failedGames: [], retry: () => {} })
 
 // Identifica o que precisa estar carregado: a conta e as carreiras deste navegador ligadas a ela.
 function syncKeyFor(userId) {
@@ -47,6 +47,7 @@ function mergeServerAssociations(localAssociations, careersByGame) {
   return [...localAssociations, ...discovered]
 }
 
+// `account` diz se as carreiras da conta ainda estão a caminho ('connecting') ou se o servidor não respondeu ('unreachable').
 // `failedGames` diz de quais jogos a lista da conta não chegou: sem isso, a tela pareceria vazia.
 export const useCareerSync = () => useContext(CareerSyncContext)
 
@@ -144,6 +145,8 @@ export default function CareerServerProvider({ children }) {
     return () => window.removeEventListener(CAREER_IMPORT_ASSOCIATION_UPDATED_EVENT, onAssociationUpdated)
   }, [sync, userId])
 
-  const value = useMemo(() => ({ ready, revision, failedGames, retry: sync }), [failedGames, ready, revision, sync])
+  let account = ready ? null : 'connecting'
+  if (auth.waitingForAccount) account = auth.status === 'error' ? 'unreachable' : 'connecting'
+  const value = useMemo(() => ({ ready, revision, account, failedGames, retry: sync }), [account, failedGames, ready, revision, sync])
   return <CareerSyncContext.Provider value={value}>{children}</CareerSyncContext.Provider>
 }
