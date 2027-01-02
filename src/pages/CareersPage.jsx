@@ -62,7 +62,7 @@ function CareerCard({ career, game, selecting, selected, onToggle, onOpen, onRem
           ? <input className="career-select-checkbox" type="checkbox" checked={selected} aria-label={`Selecionar carreira ${career.driverName}`} onChange={onToggle} />
           : !career.serverBacked && <button className="icon-button danger career-delete-icon" type="button" aria-label={`Excluir carreira ${career.driverName}`} onClick={onRemove}><Icon name="trash" /></button>}
       </div>
-      <p className="career-card-place">{career.company || 'Sem empresa'} em {career.city || 'cidade não informada'}</p>
+      <p className="career-card-place">{career.company || (career.selfEmployed ? 'Por conta própria' : 'Sem empresa')} em {career.city || 'cidade não informada'}</p>
       <dl className="facts">
         <div><dt>Saldo</dt><dd>{formatMoney(progress.balance, careerGame)}</dd></div>
         {careerGame.courier ? <div><dt>Fase 0</dt><dd>Entregador</dd></div> : <div><dt>Nível</dt><dd>{progress.level}</dd></div>}

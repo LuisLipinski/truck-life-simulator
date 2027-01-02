@@ -26,7 +26,7 @@ export default function PhasesPage({ careerId }) {
       <AppLink className="back-link" to={game.routes.careers}>← Carreiras</AppLink>
       <header className="page-heading">
         <h1>{career.driverName}</h1>
-        <p>{career.company} em {career.city}. Escolha a fase da carreira.</p>
+        <p>{career.company || (career.selfEmployed ? 'Por conta própria' : 'Sem empresa')} em {career.city}. Escolha a fase da carreira.</p>
       </header>
       <section className="phase-list">
         {courier && (

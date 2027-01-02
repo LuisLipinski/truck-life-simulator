@@ -68,7 +68,9 @@
 .choice-field strong { display: block; }
 .choice-field small { display: block; color: var(--haze); }
 .choice-field + .choice-field, .choice-field + .field-grid, .field-grid + .rating-field { margin-top: 18px; }
-.career-change-form > .choice-field { margin-bottom: 18px; }
+.career-change-form > .choice-field, .career-change-form > .bullet-list { margin-bottom: 18px; }
+.career-change-form > .note { margin-top: 14px; }
+.career-change-form > .after-action { margin-top: 16px; }
 .career-change-form > .choice-field + .field-grid { margin-top: 0; margin-bottom: 18px; }
 
 .rating-field > div { display: inline-flex; }
@@ -114,7 +116,7 @@
 .lines .total dd { font-weight: 750; }
 .steps { display: grid; gap: 10px; padding-left: 1.4em; }
 .steps li::marker { color: var(--amber); font-weight: 700; }
-.disclosure-body ul { display: grid; gap: 8px; padding-left: 1.2em; }
+.disclosure-body ul, .bullet-list { display: grid; gap: 8px; padding-left: 1.2em; }
 .status { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 4px; background: var(--asphalt-light); font-size: .875rem; font-weight: 600; }
 .status.done { background: rgba(31, 164, 92, .18); color: var(--sign-text); }
 .status.pending { background: rgba(245, 184, 61, .16); color: var(--amber); }

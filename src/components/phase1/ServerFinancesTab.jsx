@@ -114,7 +114,7 @@ export default function ServerFinancesTab({ career, state }) {
       annualRate={Number(finance.emergencyReserve?.annualYieldRate || 0)}
       netWorth={assets && {
         total: balance + reserve + assets.vehicles - assets.debts,
-        detail: assets.vehicles > 0 || assets.debts > 0 ? 'Saldo, reserva e caminhão, menos dívidas' : 'Saldo mais reserva',
+        detail: assets.vehicles > 0 || assets.debts > 0 ? `Saldo, reserva e ${game.courier ? 'carro' : 'veículos'}, menos dívidas` : 'Saldo mais reserva',
       }}
       expenses={expenses.filter((item) => item.type === 'STANDARD').map((item) => ({ id: item.id, label: game.expenseLabels?.[item.category] || item.category, amount: item.amount, included: item.included }))}
       custom={expenses.filter((item) => item.type === 'CUSTOM')}

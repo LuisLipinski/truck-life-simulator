@@ -62,7 +62,7 @@ export default function CdlTab({ career, onOpenTab, onObtained }) {
     const sponsored = funding === 'CARRIER'
     const accepted = await confirm({
       title: 'Tirar a CDL?',
-      message: `Você sai da ${status.companyName || 'empresa de entregas'} e começa na ${carrier} como caminhoneiro de Nível 1. ${sponsored
+      message: `Você ${status.companyName ? `sai da ${status.companyName}` : 'deixa as entregas'} e começa na ${carrier} como caminhoneiro de Nível 1. ${sponsored
         ? `A transportadora paga o curso, e você fica nela até o Nível 2. Se sair antes, devolve ${money(price)}.`
         : `${money(price)} saem do saldo.`}${settlement > 0 ? ` A rescisão de ${money(settlement)} cai no saldo.` : ''} A Fase 0 termina aqui.`,
       confirmLabel: 'Tirar a CDL',

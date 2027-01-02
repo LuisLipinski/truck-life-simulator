@@ -24,14 +24,11 @@ export const PHASE1_SECTIONS = [
 ]
 
 // Na Fase 0 as viagens são entregas, a qualificação é a CDL e ainda não existe Academy de caminhão.
-const COURIER_SECTIONS = PHASE1_SECTIONS.map((section) => section.id !== 'journal' ? section : {
+const COURIER_LABELS = { progress: 'Entregas', qualifications: 'CDL', financing: 'Carro e empréstimos' }
+const COURIER_SECTIONS = PHASE1_SECTIONS.map((section) => ({
   ...section,
-  tabs: [
-    { id: 'progress', label: 'Entregas' },
-    { id: 'incidents', label: 'Ocorrências' },
-    { id: 'qualifications', label: 'CDL' },
-  ],
-})
+  tabs: section.tabs.filter((tab) => tab.id !== 'academy').map((tab) => COURIER_LABELS[tab.id] ? { ...tab, label: COURIER_LABELS[tab.id] } : tab),
+}))
 
 export function sectionsFor(game) {
   return game.courier ? COURIER_SECTIONS : PHASE1_SECTIONS
@@ -49,6 +46,8 @@ export function sectionOfTab(tabId, game) {
 const COURIER_HELP = {
   progress: 'Registre cada entrega feita no ATS, com a nota que o cliente deu. Não importa se você usou um trabalho rápido ou um carro da sua conta no jogo. Depois que o holerite fecha a semana, as entregas dela não podem mais ser excluídas.',
   incidents: 'Multas, acidentes e cobranças podem sair do saldo na hora ou ficar para o próximo holerite.',
+  payslip: 'Fecha a semana: deposita o salário da empresa e o que você ganhou por conta própria, já sem impostos, custo do carro, parcelas e ocorrências.',
+  financing: 'Aqui você compra um carro para trabalhar por conta própria e contrata empréstimos. As ofertas seguem as regras da sua sede, e cada parcela sai sozinha no holerite.',
   qualifications: 'A CDL encerra a Fase 0. Você entra em uma transportadora como caminhoneiro de Nível 1, com o mesmo saldo, contas e dívidas.',
 }
 

@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import { formatRating } from '../../config/courier.js'
+import { formatRating, perMile } from '../../config/courier.js'
 import { formatDistance, formatMoney } from '../../config/games.js'
 import { formatDuration } from '../../lib/tripWeek.js'
 import { useGame } from '../GameContext.jsx'
@@ -9,8 +9,8 @@ const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1)
 // Linhas do holerite. Valores zerados só aparecem quando ajudam a entender a conta.
 export function PayslipLines({ payslip, money }) {
   const game = useGame()
-  const { gross, promotionSalary, overtime, customerBonus, taxes, benefits, net, perDiem, incidents, deposit } = payslip
-  const rows = [
+  const { gross, promotionSalary, overtime, customerBonus, taxes, benefits, net, perDiem, ownAccount, incidents, deposit, selfEmployed } = payslip
+  const salary = selfEmployed ? [] : [
     {
       label: 'Salário bruto',
       value: gross,
@@ -24,6 +24,17 @@ export function PayslipLines({ payslip, money }) {
     benefits > 0 && { label: 'Outros descontos', value: -benefits },
     { label: 'Salário líquido', value: net, kind: 'total' },
     perDiem?.amount > 0 && { label: game.perDiemLabel, value: perDiem.amount, detail: perDiem.days > 0 && `${perDiem.days} ${perDiem.days === 1 ? 'dia' : 'dias'} × ${money(perDiem.rate)}` },
+  ]
+  const own = ownAccount ? [
+    { label: 'Entregas por conta própria', value: ownAccount.income, detail: `${formatDistance(ownAccount.distance, game)} × ${perMile(ownAccount.rate, game)}` },
+    { label: 'Custo do carro', value: -ownAccount.cost, detail: `${perMile(ownAccount.costRate, game)} por milha: combustível, manutenção, seguro e desgaste` },
+    { label: 'Imposto de autônomo', value: -ownAccount.selfEmploymentTax },
+    ownAccount.incomeTax > 0 && { label: 'Imposto de renda dessas entregas', value: -ownAccount.incomeTax },
+    { label: 'Rendimento por conta própria', value: ownAccount.net, kind: 'total' },
+  ] : []
+  const rows = [
+    ...salary,
+    ...own,
     incidents > 0 && { label: 'Multas e acidentes', value: -incidents },
     { label: 'Depósito', value: deposit, kind: 'deposit' },
   ].filter(Boolean)

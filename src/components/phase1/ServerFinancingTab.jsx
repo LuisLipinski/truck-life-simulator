@@ -6,6 +6,7 @@ import { financingApi } from '../../lib/financingApi.js'
 import { formatCurrency, moneyPayload, parseMoney } from '../../lib/money.js'
 import { CAREER_UPDATED_EVENT } from '../../lib/storage.js'
 import { vehicleApi } from '../../lib/vehicleApi.js'
+import { activeVehicle } from '../../lib/vehicles.js'
 import { useConfirm } from '../ConfirmProvider.jsx'
 import { useGame } from '../GameContext.jsx'
 import { useToast } from '../ToastProvider.jsx'
@@ -14,7 +15,7 @@ import { Stat } from '../ui/Field.jsx'
 import LoadState from '../ui/LoadState.jsx'
 import ContractCard from './financing/ContractCard.jsx'
 import LoanPanel from './financing/LoanPanel.jsx'
-import TruckPurchase from './financing/TruckPurchase.jsx'
+import VehiclePurchase from './financing/VehiclePurchase.jsx'
 
 const list = (value) => Array.isArray(value) ? value : []
 
@@ -22,7 +23,7 @@ function operationId() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`
 }
 
-function OwnedTruck({ vehicle, careerId }) {
+function OwnedVehicle({ vehicle, careerId }) {
   const game = useGame()
   const condition = { USED: 'usado', NEW: 'novo' }[vehicle.vehicleCondition]
   return (
@@ -30,9 +31,9 @@ function OwnedTruck({ vehicle, careerId }) {
       <header className="panel-heading with-action">
         <div>
           <h2>{vehicle.make} {vehicle.model}</h2>
-          <p>{['Seu caminhão', condition, vehicle.modelYear, vehicle.acquisitionType === 'FINANCED' ? 'financiado' : 'comprado à vista'].filter(Boolean).join(', ')}. Fase 2 desbloqueada.</p>
+          <p>{[game.courier ? 'Seu carro' : 'Seu caminhão', condition, vehicle.modelYear, vehicle.acquisitionType === 'FINANCED' ? 'financiado' : 'comprado à vista'].filter(Boolean).join(', ')}. {game.courier ? 'Use em entregas por conta própria.' : 'Fase 2 desbloqueada.'}</p>
         </div>
-        <AppLink className="button primary" to={`${game.routes.phase2}?career=${encodeURIComponent(careerId)}`}>Abrir a Fase 2</AppLink>
+        {!game.courier && <AppLink className="button primary" to={`${game.routes.phase2}?career=${encodeURIComponent(careerId)}`}>Abrir a Fase 2</AppLink>}
       </header>
       <dl className="lines">
         <div><dt>Preço de compra</dt><dd>{formatCurrency(vehicle.purchasePrice, vehicle.displayCurrency)}</dd></div>
@@ -109,19 +110,22 @@ export default function ServerFinancingTab({ career }) {
     return true
   }
 
-  function acquire(truck, offer) {
+  function acquire(details, offer) {
     const type = offer ? 'FINANCED' : 'CASH'
     return operate({
-      key: `truck:${type}:${JSON.stringify(truck)}:${offer?.termPeriods || ''}`,
+      key: `vehicle:${type}:${JSON.stringify(details)}:${offer?.termPeriods || ''}`,
       send: (context) => vehicleApi.acquire(game.id, career.serverCareerId, {
         acquisitionType: type,
-        ...truck,
+        ...(game.courier ? { vehicleKind: 'CAR' } : {}),
+        ...details,
         ...(offer ? { financingTermPeriods: Number(offer.termPeriods) } : {}),
         ...context,
       }),
-      success: [`${truck.make} ${truck.model} é seu. A Fase 2 está aberta.`, { title: 'Primeiro caminhão próprio' }],
-      failureTitle: 'O caminhão não foi comprado',
-      source: 'truck-acquired',
+      success: game.courier
+        ? [`${details.make} ${details.model} é seu. Agora dá para registrar entregas por conta própria.`, { title: 'Carro próprio' }]
+        : [`${details.make} ${details.model} é seu. A Fase 2 está aberta.`, { title: 'Primeiro caminhão próprio' }],
+      failureTitle: `O ${game.courier ? 'carro' : 'caminhão'} não foi comprado`,
+      source: 'vehicle-acquired',
     })
   }
 
@@ -168,7 +172,8 @@ export default function ServerFinancingTab({ career }) {
   }
 
   const currency = career.currency || data.contracts[0]?.displayCurrency || game.currency
-  const vehicle = data.vehicles.find((item) => item.status === 'ACTIVE') || data.vehicles[0]
+  const vehicle = activeVehicle(data.vehicles, game.courier ? 'CAR' : 'TRUCK')
+  const purchase = !vehicle && <VehiclePurchase career={career} currency={currency} busy={busy} onAcquire={acquire} />
   const openContracts = data.contracts.filter((contract) => contract.status !== 'PAID_OFF')
   const paidContracts = data.contracts.filter((contract) => contract.status === 'PAID_OFF')
 
@@ -180,9 +185,10 @@ export default function ServerFinancingTab({ career }) {
         <Stat label="Contratos em aberto" value={openContracts.length} />
       </div>
       {openContracts.map((contract) => <ContractCard key={contract.id} contract={contract} period={period} busy={busy} onPay={pay} />)}
-      {vehicle && <OwnedTruck vehicle={vehicle} careerId={career.id} />}
+      {vehicle && <OwnedVehicle vehicle={vehicle} careerId={career.id} />}
+      {game.courier && purchase}
       <LoanPanel career={career} currency={currency} busy={busy} onContract={contractLoan} />
-      {!vehicle && !game.courier && <TruckPurchase career={career} currency={currency} busy={busy} onAcquire={acquire} />}
+      {!game.courier && purchase}
       {paidContracts.length > 0 && (
         <details className="panel disclosure">
           <summary>Contratos quitados <small>{paidContracts.length}</small></summary>

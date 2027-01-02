@@ -3,6 +3,8 @@ import { incidentApi } from './incidentApi.js'
 import { payrollApi } from './payrollApi.js'
 import { progressionApi } from './progressionApi.js'
 import { tripApi } from './tripApi.js'
+import { vehicleApi } from './vehicleApi.js'
+import { activeVehicle } from './vehicles.js'
 
 const INCIDENT_TYPES = { INFRACTION: 'Infração', ACCIDENT: 'Acidente', TOLL_CHARGE: 'Pedágio / cobrança', OTHER: 'Outra ocorrência' }
 const INCIDENT_STATUS = { PAID_BALANCE: 'Pago pelo saldo', PENDING_PAYSLIP: 'Pendente no holerite', PARTIALLY_DEDUCTED: 'Parcialmente descontado', DEDUCTED_PAYSLIP: 'Descontado no holerite' }
@@ -91,8 +93,10 @@ export async function fetchServerGameplay(game, career, options = {}) {
     payrollApi.listPayslips(game.id, id, options),
     incidentApi.list(game.id, id, options),
     tripApi.getDraft(game.id, id, options),
+    // Só o entregador usa carro próprio; o caminhão abre a Fase 2 e tem a tela dele.
+    game.courier ? vehicleApi.list(game.id, id, options) : null,
   ])
-  const [progression, finance, ledger, payslips, incidents, draft] = results.map((result) => (
+  const [progression, finance, ledger, payslips, incidents, draft, vehicles] = results.map((result) => (
     result.status === 'fulfilled' ? { value: result.value } : null
   ))
 
@@ -125,6 +129,7 @@ export async function fetchServerGameplay(game, career, options = {}) {
         next.closedOperationalWeeks = Array.from({ length: currentWeek - 1 }, (_, index) => index + 1)
         next.payPeriodStartWeek = (next.closedWeeks.at(-1)?.weeks.at(-1) || 0) + 1
       }
+      if (vehicles) next.ownCar = activeVehicle(vehicles.value, 'CAR')
       if (incidents) next.incidents = incidentsFromServer(incidents.value)
       if (draft) {
         const data = draft.value?.data

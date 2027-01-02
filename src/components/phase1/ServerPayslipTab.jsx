@@ -18,6 +18,7 @@ import LoadState from '../ui/LoadState.jsx'
 import { ClosedPayslips, FiscalSources, MonthWeeks, PaidDistance, PayslipLines, WorkedDays } from './PayslipParts.jsx'
 import ServerAutoReserveControl from './ServerAutoReserveControl.jsx'
 
+const OWN_ACCOUNT_CODES = ['OWN_DELIVERIES', 'OWN_CAR_COST', 'SELF_EMPLOYMENT_TAX', 'OWN_INCOME_TAX']
 const SETTINGS = ['level1Gross', 'routeOverrunRate', 'benefits', 'perDiemRate']
 const list = (value) => Array.isArray(value) ? value : []
 
@@ -53,14 +54,27 @@ function toPayslip(source, game) {
   const lines = list(source.lines)
   const line = (code) => lines.find((item) => item.code === code)
   const taxes = lines
-    .filter((item) => item.type === 'DEDUCTION' && !['BENEFITS', 'INCIDENT_DEDUCTION'].includes(item.code))
+    .filter((item) => item.type === 'DEDUCTION' && !['BENEFITS', 'INCIDENT_DEDUCTION', ...OWN_ACCOUNT_CODES].includes(item.code))
     .map((item) => ({ label: taxLabel(item, game), amount: Number(item.amount || 0) }))
   const overtime = line('ROUTE_OVERRUN')
   const perDiem = line('PER_DIEM')
   // O salário só vem com a fração do período quando houve promoção no meio dele.
   const salary = line('BASE_SALARY')
   const bonus = line('CUSTOMER_BONUS')
+  const [deliveries, carCost, selfEmploymentTax, ownIncomeTax] = OWN_ACCOUNT_CODES.map(line)
+  const amount = (item) => Number(item?.amount || 0)
   return {
+    selfEmployed: Boolean(source.contextSnapshot?.selfEmployed),
+    ownAccount: deliveries ? {
+      distance: Number(deliveries.quantity || 0),
+      rate: deliveries.rate,
+      income: amount(deliveries),
+      costRate: carCost?.rate,
+      cost: amount(carCost),
+      selfEmploymentTax: amount(selfEmploymentTax),
+      incomeTax: amount(ownIncomeTax),
+      net: amount(deliveries) - amount(carCost) - amount(selfEmploymentTax) - amount(ownIncomeTax),
+    } : null,
     gross: Number(source.grossAmount || 0),
     promotionSalary: salary?.quantity == null ? 0 : Number(salary.amount || 0),
     // Quem recebe por distância também tem dias longos, mas só o Nível 1 recebe hora extra por eles.
@@ -104,6 +118,7 @@ export default function ServerPayslipTab({ career, state, phase1Ended = false })
   const monthly = game.id === 'ets2'
   const currentWeek = Math.max(1, Number(career?.currentOperationalWeek || 1))
   const currentMonth = Math.max(1, Number(career?.currentPayrollMonth || 1))
+  const alone = Boolean(career?.selfEmployed)
   const periodName = monthly ? `Mês ${currentMonth}` : `Semana ${currentWeek}`
 
   async function fetchData() {
@@ -234,7 +249,7 @@ export default function ServerPayslipTab({ career, state, phase1Ended = false })
         due > 0 && `Em seguida saem ${money(due)} de parcelas que vencem agora.`,
         monthly ? `Entram as semanas ${closedWeeks.join(', ')}.` : `As ${game.courier ? 'entregas' : 'viagens'} da semana não poderão mais ser excluídas, e a próxima começa.`,
       ].filter(Boolean).join(' '),
-      confirmLabel: 'Gerar holerite',
+      confirmLabel: alone ? 'Fechar semana' : 'Gerar holerite',
       tone: 'success',
     })
     if (!confirmed) return
@@ -289,7 +304,7 @@ export default function ServerPayslipTab({ career, state, phase1Ended = false })
   const currency = preview?.displayCurrency || settings?.displayCurrency || game.currency
   const money = (value) => formatCurrency(value, currency)
   const distance = Number(preview?.totalDistance || 0)
-  const salaried = level === 1 || list(preview?.lines).some((line) => line.code === 'BASE_SALARY')
+  const salaried = alone ? false : level === 1 || list(preview?.lines).some((line) => line.code === 'BASE_SALARY')
   const mileageLines = list(preview?.lines).filter((line) => line.code?.startsWith('MILEAGE_'))
   const paysPerDiem = level > 1 || !monthly
   const ready = !monthly || closedWeeks.length >= game.minWeeksPerPayroll
@@ -320,12 +335,12 @@ export default function ServerPayslipTab({ career, state, phase1Ended = false })
       ) : (
         <div className="split-layout">
           <section className="panel payslip-preview-card" data-tour="payslip-preview">
-            <header className="panel-heading"><h2>{phase1Ended ? 'Último holerite' : 'Holerite'}: {periodName}</h2><p>{distance > 0 ? `${formatDistance(distance, game)} no período.` : `Nenhuma ${game.courier ? 'entrega' : 'viagem'} ${monthly ? 'nas semanas encerradas' : 'nesta semana'} até agora.`}</p></header>
+            <header className="panel-heading"><h2>{alone ? `${periodName} por conta própria` : `${phase1Ended ? 'Último holerite' : 'Holerite'}: ${periodName}`}</h2><p>{distance > 0 ? `${formatDistance(distance, game)} no período.` : `Nenhuma ${game.courier ? 'entrega' : 'viagem'} ${monthly ? 'nas semanas encerradas' : 'nesta semana'} até agora.`}</p></header>
             {preview?.ready
               ? <PayslipLines payslip={toPayslip(preview, game)} money={money} />
               : <p className="empty-inline">{monthly ? 'Encerre a primeira semana para ver a prévia.' : `Registre uma ${game.courier ? 'entrega' : 'viagem'} para ver a prévia.`}</p>}
             {due > 0 && <p className="note"><strong>Parcelas de {money(due)} vencem agora.</strong> Elas saem do saldo logo depois do depósito.</p>}
-            <button className="button primary" type="button" disabled={!ready || Boolean(busy) || uncertain || settingsDirty || reserveDirty} onClick={generatePayslip}>{busy === 'generate' ? 'Gerando holerite…' : monthly ? 'Gerar holerite mensal e depositar' : 'Gerar holerite e depositar'}</button>
+            <button className="button primary" type="button" disabled={!ready || Boolean(busy) || uncertain || settingsDirty || reserveDirty} onClick={generatePayslip}>{busy === 'generate' ? (alone ? 'Fechando a semana…' : 'Gerando holerite…') : alone ? 'Fechar semana e receber' : monthly ? 'Gerar holerite mensal e depositar' : 'Gerar holerite e depositar'}</button>
             {(settingsDirty || reserveDirty) && <p className="form-hint">Salve {settingsDirty ? 'os valores' : 'o aporte da reserva'} para liberar o holerite.</p>}
           </section>
 
@@ -333,7 +348,7 @@ export default function ServerPayslipTab({ career, state, phase1Ended = false })
             {salaried && <WorkedDays days={toWorkedDays(preview?.dailyWorkBreakdown)} />}
             {mileageLines.length > 0 && <PaidDistance distance={mileageLines.reduce((total, line) => total + Number(line.quantity || 0), 0)} money={money} categories={mileageLines.map((line) => ({ label: game.payLabels[line.code.replace('MILEAGE_', '').toLowerCase()] || line.label, distance: Number(line.quantity), rate: Number(line.rate) }))} />}
 
-            {form && (
+            {form && !alone && (
               <details className="panel disclosure payslip-settings">
                 <summary>Ajustar os valores <small>{[salaried && 'salário, hora extra', paysPerDiem && game.perDiemLabel.toLowerCase(), 'descontos'].filter(Boolean).join(', ')}</small></summary>
                 <form className="disclosure-body" onSubmit={saveSettings}>
@@ -359,7 +374,7 @@ export default function ServerPayslipTab({ career, state, phase1Ended = false })
       <ClosedPayslips items={payslips.map((payslip) => ({
         id: payslip.id,
         title: periodTitle(payslip, game),
-        detail: [Number(payslip.contextSnapshot?.careerPhase ?? 1) === 0 ? 'entregador' : `nível ${payslip.level}`, formatDistance(payslip.totalDistance, game), generatedAt(payslip.generatedAt)].filter(Boolean).join(', '),
+        detail: [Number(payslip.contextSnapshot?.careerPhase ?? 1) === 0 ? (payslip.contextSnapshot?.selfEmployed ? 'por conta própria' : 'entregador') : `nível ${payslip.level}`, formatDistance(payslip.totalDistance, game), generatedAt(payslip.generatedAt)].filter(Boolean).join(', '),
         money: (value) => formatCurrency(value, payslip.displayCurrency),
         payslip: toPayslip(payslip, game),
         note: Number(payslip.reserveContributionAmount || 0) > 0 && `${formatCurrency(payslip.reserveContributionAmount, payslip.displayCurrency)} foram para a reserva e ${formatCurrency(payslip.balanceCreditAmount, payslip.displayCurrency)} para o saldo.`,

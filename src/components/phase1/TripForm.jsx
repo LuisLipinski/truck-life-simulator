@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { COURIER_CARGOS, isDelivery } from '../../config/courier.js'
+import { CAR_COST_PER_MILE_USD, COURIER_CARGOS, duringCompanyHours, isDelivery, OWN_RATE_PER_MILE_USD, ownDeliveryEarnings, perMile } from '../../config/courier.js'
 import { formatDistance, formatMoney } from '../../config/games.js'
 import {
   suggestedTripBreakMinutes,
@@ -12,6 +12,7 @@ import CityAutocomplete from '../CityAutocomplete.jsx'
 import { useConfirm } from '../ConfirmProvider.jsx'
 import { useGame } from '../GameContext.jsx'
 import { useToast } from '../ToastProvider.jsx'
+import ChoiceField from '../ui/ChoiceField.jsx'
 import { CheckField, Field } from '../ui/Field.jsx'
 import Icon from '../ui/Icon.jsx'
 import RatingField from '../ui/RatingField.jsx'
@@ -26,14 +27,25 @@ function latestRecordedOdometerEnd(trips) {
   return text(trip?.odometerEnd)
 }
 
-function emptyTrip({ truckMake = '', truckModel = '', odometerStart = '' } = {}) {
+function emptyTrip({ truckMake = '', truckModel = '', odometerStart = '', payer = 'COMPANY' } = {}) {
   return {
     departureDay: '', departureTime: '', arrivalDay: '', arrivalTime: '',
     origin: '', originCompany: '', destination: '', destinationCompany: '',
     cargo: '', type: 'Loaded', payCategory: 'normal', distance: '', breakMinutes: '',
     truckMake, truckModel, odometerStart, odometerEnd: '',
-    courierCargo: COURIER_CARGOS[0].value, customerRating: '',
+    payer, courierCargo: COURIER_CARGOS[0].value, customerRating: '',
   }
+}
+
+function OwnEarnings({ miles }) {
+  const game = useGame()
+  const rate = Number(game.exchangeRate || 1)
+  const { income, cost, profit } = ownDeliveryEarnings(miles, game)
+  return (
+    <p className="form-hint" aria-live="polite">{miles > 0
+      ? `O cliente paga ${formatMoney(income, game)} e o carro custa ${formatMoney(cost, game)}. Sobram ${formatMoney(profit, game)} antes dos impostos.`
+      : `O cliente paga ${perMile(OWN_RATE_PER_MILE_USD * rate, game)} por milha, e o carro custa ${perMile(CAR_COST_PER_MILE_USD * rate, game)}.`}</p>
+  )
 }
 
 export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefaultTruck }) {
@@ -47,10 +59,13 @@ export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefa
   const savedTruckMake = text(career?.defaultTruckMake)
   const savedTruckModel = text(career?.defaultTruckModel)
   const hasSavedTruck = Boolean(savedTruckMake && savedTruckModel)
+  const ownCar = courier ? state.ownCar : null
+  const selfEmployed = courier && Boolean(career?.selfEmployed)
+  const canChoosePayer = Boolean(ownCar) && !selfEmployed
 
   const [trip, setTrip] = useState(() => {
     const draft = state.tripDraft || {}
-    const initial = emptyTrip({ truckMake: savedTruckMake, truckModel: savedTruckModel, odometerStart: latestRecordedOdometerEnd(sameWorkTrips) })
+    const initial = emptyTrip({ truckMake: savedTruckMake, truckModel: savedTruckModel, odometerStart: lastOdometer(selfEmployed) })
     return Object.fromEntries(Object.entries(initial).map(([key, value]) => [key, draft[key] == null ? value : String(draft[key])]))
   })
   const [keepTruckSaved, setKeepTruckSaved] = useState(() => state.tripDraft?.keepTruckSaved == null ? hasSavedTruck : Boolean(state.tripDraft.keepTruckSaved))
@@ -64,6 +79,7 @@ export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefa
   }
 
   const empty = trip.type === 'Deadhead'
+  const own = selfEmployed || (canChoosePayer && trip.payer === 'OWN')
   const categories = validPayCategories(state, game.id)
   const payCategory = empty ? 'deadhead' : (categories.includes(trip.payCategory) ? trip.payCategory : 'normal')
   const paidByDistance = state.currentLevel > 1
@@ -83,6 +99,15 @@ export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefa
   const breakSuggestion = suggestedTripBreakMinutes(schedule || {}, game)
   const odometerDistance = tripOdometerDistance(trip)
   const odometerDifference = odometerDistance == null || !validDistance ? null : Math.round((odometerDistance - distance) * 100) / 100
+
+  // O carro próprio e o da empresa têm odômetros diferentes.
+  function lastOdometer(ownVehicle) {
+    return latestRecordedOdometerEnd(sameWorkTrips.filter((item) => Boolean(item.ownAccount) === ownVehicle))
+  }
+
+  function choosePayer(payer) {
+    setTrip((current) => ({ ...current, payer, odometerStart: lastOdometer(payer === 'OWN') }))
+  }
 
   function copyLastTrip({ reverse = false } = {}) {
     const source = {
@@ -132,8 +157,9 @@ export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefa
     if (impossible) {
       return `${formatDistance(distance, game)} em ${formatDuration(elapsedMinutes)} dá ${Math.round(averageSpeed).toLocaleString('pt-BR')} ${game.distanceUnit}/h de média. Confira os horários e a distância.`
     }
+    if (own && !selfEmployed && duringCompanyHours(schedule)) return 'De segunda a sexta, das 7h às 15h30, o seu tempo é da empresa. Mude o horário ou registre a entrega para ela.'
     if (courier && !Number(trip.customerRating)) return 'Escolha a nota que o cliente deu, de 1 a 5 estrelas.'
-    if (keepTruckSaved && (!trip.truckMake.trim() || !trip.truckModel.trim())) return `Para manter o ${vehicle} salvo, informe a marca e o modelo.`
+    if (!own && keepTruckSaved && (!trip.truckMake.trim() || !trip.truckModel.trim())) return `Para manter o ${vehicle} salvo, informe a marca e o modelo.`
     if (trip.odometerEnd.trim() !== '') {
       if (trip.odometerStart.trim() === '') return 'Informe também o odômetro inicial, ou deixe o final em branco.'
       const start = Number(trip.odometerStart)
@@ -167,8 +193,8 @@ export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefa
       if (!accepted) return
     }
 
-    const truckMake = trip.truckMake.trim()
-    const truckModel = trip.truckModel.trim()
+    const truckMake = own ? text(ownCar?.make) : trip.truckMake.trim()
+    const truckModel = own ? text(ownCar?.model) : trip.truckModel.trim()
     const hasOdometer = trip.odometerEnd.trim() !== ''
     const record = {
       id: Date.now(),
@@ -191,7 +217,7 @@ export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefa
       ...(truckModel ? { truckModel } : {}),
       ...(hasOdometer ? { odometerStart: Number(trip.odometerStart), odometerEnd: Number(trip.odometerEnd) } : {}),
       ...(game.id === 'ets2' ? { breakMinutes: Math.round(pauseMinutes) } : {}),
-      ...(courier ? { courierCargo: trip.courierCargo, customerRating: Number(trip.customerRating) } : {}),
+      ...(courier ? { courierCargo: trip.courierCargo, customerRating: Number(trip.customerRating), ownAccount: own } : {}),
       [game.distanceField]: distance,
       createdAt: new Date().toISOString(),
     }
@@ -200,15 +226,16 @@ export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefa
     let saved = false
     try {
       saved = (await onAdd(record)) !== false
-      if (saved && keepTruckSaved) await onSaveDefaultTruck({ truckMake, truckModel })
+      if (saved && keepTruckSaved && !own) await onSaveDefaultTruck({ truckMake, truckModel })
     } finally {
       setSubmitting(false)
     }
     if (!saved) return
 
     setTrip(emptyTrip({
-      truckMake: keepTruckSaved ? truckMake : savedTruckMake,
-      truckModel: keepTruckSaved ? truckModel : savedTruckModel,
+      truckMake: keepTruckSaved && !own ? truckMake : savedTruckMake,
+      truckModel: keepTruckSaved && !own ? truckModel : savedTruckModel,
+      payer: trip.payer,
       odometerStart: hasOdometer ? String(Number(trip.odometerEnd)) : trip.odometerStart,
     }))
     setKeepTruckSaved(keepTruckSaved || hasSavedTruck)
@@ -235,6 +262,12 @@ export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefa
       )}
 
       <fieldset className="trip-fields" disabled={submitting}>
+        {canChoosePayer && (
+          <ChoiceField legend="Para quem?" name="payer" value={own ? 'OWN' : 'COMPANY'} onChange={choosePayer} options={[
+            { value: 'COMPANY', label: 'Para a empresa', hint: `Entra no salário da ${career.company || 'empresa'}.` },
+            { value: 'OWN', label: 'Por conta própria', hint: `Com o seu ${ownCar.make} ${ownCar.model}, fora do horário da empresa.` },
+          ]} />
+        )}
         <div className="trip-stop">
           <CityAutocomplete value={trip.origin} onChange={set('origin')} label="Saída de" placeholder="Cidade de origem" required />
           <Field label="Dia da saída"><select value={trip.departureDay} onChange={set('departureDay')} required>{weekdayOptions}</select></Field>
@@ -269,9 +302,10 @@ export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefa
             ? <>{formatDuration(elapsedMinutes)} de {courier ? 'entrega' : 'viagem'}, média de {Math.round(averageSpeed).toLocaleString('pt-BR')} {game.distanceUnit}/h.{impossible && ' Não é possível: confira os horários e a distância.'}{game.id === 'ets2' && !impossible && trip.breakMinutes === '' && breakSuggestion > 0 && ` Pausa considerada: ${breakSuggestion} min.`}</>
             : 'Preencha horários e distância para conferir a média.'}
         </p>
+        {own && <OwnEarnings miles={validDistance ? distance : 0} />}
 
         <details className="disclosure" open={detailsOpen} onToggle={(event) => setDetailsOpen(event.currentTarget.open)}>
-          <summary>Mais detalhes <small>{courier ? '' : 'carga, '}empresas, {vehicle}, odômetro{game.id === 'ets2' ? ', pausa' : ''}</small></summary>
+          <summary>Mais detalhes <small>{courier ? '' : 'carga, '}empresas{own ? '' : `, ${vehicle}`}, odômetro{game.id === 'ets2' ? ', pausa' : ''}</small></summary>
           <div className="disclosure-body">
             <div className="field-grid">
               {!courier && <Field label="Carga"><input value={trip.cargo} disabled={empty} onChange={set('cargo')} placeholder={empty ? 'Viagem sem carga' : 'Ex.: alimentos'} /></Field>}
@@ -282,10 +316,10 @@ export default function TripForm({ career, state, onAdd, onSaveDraft, onSaveDefa
               )}
               <Field label="Empresa de origem"><input value={trip.originCompany} onChange={set('originCompany')} placeholder={`Ex.: ${game.companyPlaceholder}`} /></Field>
               <Field label="Empresa de destino"><input value={trip.destinationCompany} onChange={set('destinationCompany')} placeholder="Cliente ou filial" /></Field>
-              <Field label={`Marca do ${vehicle}`}><input name="truckMake" value={trip.truckMake} onChange={set('truckMake')} placeholder={courier ? 'Ex.: Ford, Dodge, RAM' : 'Ex.: Volvo, Scania, Kenworth'} /></Field>
-              <Field label={`Modelo do ${vehicle}`}><input name="truckModel" value={trip.truckModel} onChange={set('truckModel')} placeholder={courier ? 'Ex.: Bronco, Charger' : 'Vale caminhão de mod'} /></Field>
+              {!own && <><Field label={`Marca do ${vehicle}`}><input name="truckMake" value={trip.truckMake} onChange={set('truckMake')} placeholder={courier ? 'Ex.: Ford, Dodge, RAM' : 'Ex.: Volvo, Scania, Kenworth'} /></Field>
+              <Field label={`Modelo do ${vehicle}`}><input name="truckModel" value={trip.truckModel} onChange={set('truckModel')} placeholder={courier ? 'Ex.: Bronco, Charger' : 'Vale caminhão de mod'} /></Field></>}
             </div>
-            <CheckField name="keepTruckSaved" checked={keepTruckSaved} onChange={(event) => setKeepTruckSaved(event.target.checked)} label={courier ? 'Este é o meu carro fixo, cedido pela empresa' : 'Usar este caminhão nas próximas viagens'} hint={hasSavedTruck ? `Desmarque se for só nesta ${courier ? 'entrega' : 'viagem'}; o ${vehicle} salvo continua o mesmo.` : null} />
+            {!own && <CheckField name="keepTruckSaved" checked={keepTruckSaved} onChange={(event) => setKeepTruckSaved(event.target.checked)} label={courier ? 'Este é o meu carro fixo, cedido pela empresa' : 'Usar este caminhão nas próximas viagens'} hint={hasSavedTruck ? `Desmarque se for só nesta ${courier ? 'entrega' : 'viagem'}; o ${vehicle} salvo continua o mesmo.` : null} />}
             <div className="field-grid">
               <Field label={`Odômetro inicial (${game.distanceUnit})`}><input name="odometerStart" type="number" min="0" step="0.1" value={trip.odometerStart} onChange={set('odometerStart')} /></Field>
               <Field label={`Odômetro final (${game.distanceUnit})`} hint="Serve só para conferência e vira o inicial da próxima vez."><input name="odometerEnd" type="number" min="0" step="0.1" value={trip.odometerEnd} onChange={set('odometerEnd')} /></Field>

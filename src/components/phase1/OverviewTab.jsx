@@ -26,10 +26,10 @@ function courierNextStep({ state, game }) {
   if (trips === 0) return { title: `A semana ${state.currentWeek} ainda não tem entregas`, text: 'Dirija no ATS e registre a entrega aqui.', action: 'Registrar entrega', tab: 'progress' }
   return {
     title: `${trips} ${trips === 1 ? 'entrega' : 'entregas'} na semana ${state.currentWeek}`,
-    text: `${formatDistance(currentWeekMiles(state), game)} rodados. Terminou a semana? Feche o holerite para receber.`,
+    text: `${formatDistance(currentWeekMiles(state), game)} rodados. Terminou a semana? Feche para receber.`,
     action: 'Registrar outra entrega',
     tab: 'progress',
-    secondary: { action: 'Fechar holerite', tab: 'payslip' },
+    secondary: { action: 'Fechar a semana', tab: 'payslip' },
   }
 }
 
@@ -59,12 +59,13 @@ function nextStep({ career, state, game, phase1Ended }) {
   }
 }
 
-function ProfileRow({ label, children, editLabel, onEdit }) {
+function ProfileRow({ label, children, editLabel, onEdit, actionLabel }) {
   return (
     <div className="profile-row">
       <dt>{label}</dt>
       <dd>{children}</dd>
-      {onEdit && <button className="icon-button" type="button" aria-label={editLabel} title={editLabel} onClick={onEdit}><Icon name="edit" /></button>}
+      {onEdit && actionLabel && <button className="button secondary compact" type="button" onClick={onEdit}>{actionLabel}</button>}
+      {onEdit && !actionLabel && <button className="icon-button" type="button" aria-label={editLabel} title={editLabel} onClick={onEdit}><Icon name="edit" /></button>}
     </div>
   )
 }
@@ -137,7 +138,7 @@ export default function OverviewTab({ career, state, phase1Ended, onOpenTab, onE
           <span>Contas do mês</span><strong>{formatMoney(monthlyExpenseTotal(state), game)}</strong><small>Ver saldo e contas</small>
         </button>
         <button className="panel shortcut" type="button" onClick={() => onOpenTab('payslip')}>
-          <span>{monthly ? `Mês ${state.currentPayrollMonth}` : `Holerite da semana ${state.currentWeek}`}</span>
+          <span>{monthly ? `Mês ${state.currentPayrollMonth}` : `${career.selfEmployed ? 'Fechamento' : 'Holerite'} da semana ${state.currentWeek}`}</span>
           <strong>{monthly ? `${closedWeeks} de ${game.minWeeksPerPayroll} semanas` : currentWeekTrips(state).length > 0 ? 'Pronto para conferir' : game.courier ? 'Sem entregas ainda' : 'Sem viagens ainda'}</strong>
           <small>Ver holerite</small>
         </button>
@@ -150,8 +151,13 @@ export default function OverviewTab({ career, state, phase1Ended, onOpenTab, onE
         <header className="panel-heading"><h2>Perfil</h2></header>
         <dl>
           <ProfileRow label="Motorista" editLabel="Editar nome do motorista" onEdit={() => onEdit('driver')}>{career.driverName}</ProfileRow>
-          <ProfileRow label="Empresa" editLabel="Editar empresa" onEdit={phase1Ended ? null : () => onEdit('employer')}>{career.company || 'Não informada'}{Number(career.cdlSponsorshipDebt || 0) > 0 && !phase1Ended && <small>Pagou sua CDL. Se sair antes do Nível 2, você devolve {formatMoney(career.cdlSponsorshipDebt, game)}</small>}</ProfileRow>
-          {game.courier && <ProfileRow label="Carro" editLabel="Editar carro" onEdit={() => onEdit('vehicle')}>{career.defaultTruckMake ? `${career.defaultTruckMake} ${career.defaultTruckModel}` : 'O que vier no trabalho'}<small>{career.defaultTruckMake ? 'Fixo, cedido pela empresa' : 'Da empresa'}</small></ProfileRow>}
+          {career.selfEmployed
+            ? <ProfileRow label="Empresa" actionLabel="Entrar em uma" onEdit={() => onEdit('hire')}>Nenhuma<small>Por conta própria</small></ProfileRow>
+            : <ProfileRow label="Empresa" editLabel="Editar empresa" onEdit={phase1Ended ? null : () => onEdit('employer')}>{career.company || 'Não informada'}{Number(career.cdlSponsorshipDebt || 0) > 0 && !phase1Ended && <small>Pagou sua CDL. Se sair antes do Nível 2, você devolve {formatMoney(career.cdlSponsorshipDebt, game)}</small>}</ProfileRow>}
+          {game.courier && !career.selfEmployed && <ProfileRow label="Carro do trabalho" editLabel="Editar carro" onEdit={() => onEdit('vehicle')}>{career.defaultTruckMake ? `${career.defaultTruckMake} ${career.defaultTruckModel}` : 'O que vier no trabalho'}<small>{career.defaultTruckMake ? 'Fixo, cedido pela empresa' : 'Da empresa'}</small></ProfileRow>}
+          {game.courier && (state.ownCar
+            ? <ProfileRow label="Seu carro">{state.ownCar.make} {state.ownCar.model}<small>Para entregas por conta própria</small></ProfileRow>
+            : <ProfileRow label="Seu carro" actionLabel="Comprar" onEdit={() => onOpenTab('financing')}>Ainda não tem<small>Serve para trabalhar por conta própria</small></ProfileRow>)}
           <ProfileRow label="Base" editLabel="Editar base" onEdit={() => onEdit('base')}>{career.city || 'Não informada'}<small>{game.cityMarketLabel}</small></ProfileRow>
           <ProfileRow label={game.id === 'ets2' ? 'País-sede' : 'Estado-sede'}>{game.id === 'ets2' ? `${game.countryFlag} ${game.countryName}` : `${game.stateName} (${game.stateCode})`}<small>Define impostos e salário de referência</small></ProfileRow>
           <ProfileRow label="Moeda">{game.currency}{game.currency !== game.baseCurrency && <small>Regras calculadas em {game.baseCurrency}</small>}</ProfileRow>

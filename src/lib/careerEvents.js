@@ -86,7 +86,8 @@ export function careerEventDescription(event) {
     const settlement = Number(changes.settlement?.amount || 0) > 0 ? `, com ${formatCurrency(changes.settlement.amount, changes.settlement.currency)} de rescisão` : ''
     const repayment = Number(changes.settlement?.cdlRepayment || 0) > 0 ? `; curso de CDL devolvido: ${formatCurrency(changes.settlement.cdlRepayment, changes.settlement.currency)}` : ''
     const cdl = changes.cdl ? `CDL ${changes.cdl.funding === 'CARRIER' ? 'paga pela transportadora' : `paga por você, ${formatCurrency(changes.cdl.schoolPrice, changes.cdl.currency)}`}: ` : ''
-    return `${cdl}“${changes.company?.previous || '—'}” → “${changes.company?.next || '—'}”${settlement}${repayment}`
+    const company = (name) => name ? `“${name}”` : changes.courierEmployment || changes.cdl ? 'por conta própria' : '“—”'
+    return `${cdl}${company(changes.company?.previous)} → ${company(changes.company?.next)}${settlement}${repayment}`
   }
   if (event?.type === CAREER_EVENT_TYPES.BASE_CHANGED) {
     return `“${changes.base?.previous?.city || '—'}” → “${changes.base?.next?.city || '—'}”`
@@ -94,8 +95,9 @@ export function careerEventDescription(event) {
   return 'Evento da carreira'
 }
 
-export function careerEventLabel(type) {
-  return ({
+export function careerEventLabel({ type, changes } = {}) {
+  const courier = { SELF_EMPLOYED: 'Demissão', HIRED: 'Contratação' }[changes?.courierEmployment]
+  return courier || ({
     [CAREER_EVENT_TYPES.PROFILE_UPDATED]: 'Perfil atualizado',
     [CAREER_EVENT_TYPES.EMPLOYER_CHANGED]: 'Troca de empresa',
     [CAREER_EVENT_TYPES.BASE_CHANGED]: 'Mudança de base',

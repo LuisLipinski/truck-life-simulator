@@ -61,7 +61,7 @@ export default function CareerHeader({ career, state, phase1Ended = false, onBac
         <div className="phase1-driver-block">
           <h1>{career.driverName}</h1>
           <p>{game.levelRoles[state.currentLevel - 1]} no {game.shortName}</p>
-          <p className="phase1-driver-place">{career.company || 'Sem empresa'}, {career.city || 'sem base'}</p>
+          <p className="phase1-driver-place">{career.company || (career.selfEmployed ? 'Por conta própria' : 'Sem empresa')}, {career.city || 'sem base'}</p>
         </div>
         <div className="phase1-header-summary" data-tour="career-summary">
           <dl className="facts">
