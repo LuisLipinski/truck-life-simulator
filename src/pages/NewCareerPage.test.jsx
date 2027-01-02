@@ -4,7 +4,8 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ auth: {} }))
+const mocks = vi.hoisted(() => ({ auth: {}, ready: true }))
+vi.mock('../components/auth/CareerServerProvider.jsx', () => ({ useCareerSync: () => ({ ready: mocks.ready }) }))
 vi.mock('../components/auth/AuthProvider.jsx', () => ({ useAuth: () => mocks.auth }))
 vi.mock('../components/GuidedTutorial.jsx', () => ({ useTutorial: () => ({ startTutorial: () => {} }) }))
 
@@ -63,6 +64,18 @@ describe('NewCareerPage start', () => {
     expect(create).toHaveBeenCalledWith(expect.objectContaining({
       game: 'ATS', startingPhase: 0, companyName: 'Lone Star Courier', defaultTruckMake: 'Ford', defaultTruckModel: 'Bronco', initialBalance: 1967.56,
     }))
+  })
+
+  it('keeps what was typed while the account finishes loading', () => {
+    const auth = { isAuthenticated: true, waitingForAccount: false, status: 'authenticated' }
+    mocks.ready = false
+    render(auth)
+    setValue(field('Nome do motorista'), 'Ana')
+    expect(container.querySelector('button[type="submit"]').disabled).toBe(true)
+    mocks.ready = true
+    render(auth)
+    expect(field('Nome do motorista').value).toBe('Ana')
+    expect(container.querySelector('button[type="submit"]').disabled).toBe(false)
   })
 
   it('keeps the courier closed without an account and absent from ETS2', () => {

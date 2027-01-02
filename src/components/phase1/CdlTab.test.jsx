@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { careerApi } from '../../lib/careerApi.js'
 import { cdlApi } from '../../lib/cdlApi.js'
+import { payrollApi } from '../../lib/payrollApi.js'
 import { CAREER_UPDATED_EVENT } from '../../lib/storage.js'
 import { ConfirmProvider } from '../ConfirmProvider.jsx'
 import { GameProvider } from '../GameContext.jsx'
@@ -23,6 +24,7 @@ const button = (label) => [...document.querySelectorAll('button')].find((item) =
 const click = (element) => act(async () => element.click())
 
 async function render(nextStatus, props = {}) {
+  vi.spyOn(payrollApi, 'getEmploymentSettlement').mockResolvedValue({ amount: 28.28 })
   vi.spyOn(cdlApi, 'status').mockResolvedValue({ ...status, ...nextStatus })
   await act(async () => root.render(
     <ToastProvider><ConfirmProvider><GameProvider gameId="ats" stateCode="TX" currencyCode="USD" city="Dallas, TX" courier>
@@ -85,6 +87,7 @@ describe('CdlTab', () => {
     typeCarrier('Pacific Horizon')
     await click(button('Aceitar o curso'))
     expect(document.body.textContent.replace(/\u00a0/g, ' ')).toContain('Se sair antes, devolve US$ 5.000,00')
+    expect(document.body.textContent.replace(/\u00a0/g, ' ')).toContain('A rescisão de US$ 28,28 cai no saldo.')
     await click(button('Tirar a CDL'))
 
     expect(obtain).toHaveBeenCalledWith('ats', 'server-1', {
