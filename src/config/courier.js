@@ -26,8 +26,8 @@ export const COMPANY_CAR_OPTIONS = [
 
 const COURIER_SOURCES = [
   ['BLS — motoristas de veículo leve', 'https://www.bls.gov/ooh/transportation-and-material-moving/delivery-truck-drivers-and-driver-sales-workers.htm'],
-  ['IRS — custo do carro por milha', 'https://www.irs.gov/tax-professionals/standard-mileage-rates'],
-  ['IRS — imposto de autônomo', 'https://www.irs.gov/businesses/small-businesses-self-employed/self-employment-tax-social-security-and-medicare-taxes'],
+  ['IRS — custo do carro por milha', 'https://www.irs.gov/newsroom/irs-sets-an-increase-in-the-business-standard-mileage-rate-to-76-point-5-cents-per-mile-for-2027'],
+  ['IRS — imposto de autônomo', 'https://www.irs.gov/taxtopics/tc554'],
   ['BLS — motoristas de caminhão pesado', 'https://www.bls.gov/ooh/transportation-and-material-moving/heavy-and-tractor-trailer-truck-drivers.htm'],
 ]
 
