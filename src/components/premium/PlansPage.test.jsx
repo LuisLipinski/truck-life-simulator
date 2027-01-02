@@ -85,16 +85,16 @@ describe('PlansPage', () => {
   it('shows the confirmed Free 2+2 matrix and Premium unlimited without inventing a price', async () => {
     await render()
 
-    expect(container.textContent).toContain('Seu plano atual: Free')
+    expect(container.querySelector('.premium-plan-card').textContent).toContain('Seu plano')
     expect(container.textContent).toContain('Preço ainda não definido')
-    expect(container.textContent).toContain('Pagamento ainda não disponível')
+    expect(container.textContent).toContain('Ainda não dá para assinar')
 
     const cards = [...container.querySelectorAll('.premium-plan-card')]
     expect(cards).toHaveLength(2)
-    expect(cards[0].textContent).toContain('Carreiras ATS2')
-    expect(cards[0].textContent).toContain('Carreiras ETS22')
-    expect(cards[1].textContent).toContain('Carreiras ATSIlimitadas')
-    expect(cards[1].textContent).toContain('Exportação em loteIncluído')
+    expect(cards[0].textContent).toContain('Carreiras ATS na conta2')
+    expect(cards[0].textContent).toContain('Carreiras ETS2 na conta2')
+    expect(cards[1].textContent).toContain('Carreiras ATS na contaIlimitadas')
+    expect(cards[1].textContent).toContain('Exportar várias carreiras de uma vezIncluído')
   })
 
   it('renders no Free/Premium structure while the global premium feature is disabled', async () => {
@@ -112,8 +112,8 @@ describe('PlansPage', () => {
   it('keeps the gameplay core described as Free', async () => {
     await render()
 
-    expect(container.textContent).toContain('O gameplay principal não fica atrás de pagamento')
+    expect(container.textContent).toContain('A carreira inteira é grátis')
     expect(container.textContent).toContain('empréstimos e financiamentos')
-    expect(container.textContent).toContain('Nenhuma carreira existente será apagada')
+    expect(container.textContent).toContain('nenhuma carreira é apagada')
   })
 })

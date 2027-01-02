@@ -3,6 +3,8 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TripForm from './TripForm.jsx'
+import { buildWeeklyDateTimeRange } from '../../lib/tripWeek.js'
+import { ConfirmProvider } from '../ConfirmProvider.jsx'
 import { GameProvider } from '../GameContext.jsx'
 import { ToastProvider } from '../ToastProvider.jsx'
 
@@ -48,15 +50,17 @@ function renderForm({ career = {}, state = {}, onAdd = vi.fn(), onSaveDefaultTru
   act(() => {
     root.render(
       <ToastProvider>
-        <GameProvider gameId="ats" stateCode="CA" currencyCode="USD" city="Los Angeles, CA">
-          <TripForm
-            career={career}
-            state={normalizedState}
-            onAdd={onAdd}
-            onSaveDraft={vi.fn()}
-            onSaveDefaultTruck={onSaveDefaultTruck}
-          />
-        </GameProvider>
+        <ConfirmProvider>
+          <GameProvider gameId="ats" stateCode="CA" currencyCode="USD" city="Los Angeles, CA">
+            <TripForm
+              career={career}
+              state={normalizedState}
+              onAdd={onAdd}
+              onSaveDraft={vi.fn()}
+              onSaveDefaultTruck={onSaveDefaultTruck}
+            />
+          </GameProvider>
+        </ConfirmProvider>
       </ToastProvider>,
     )
   })
@@ -146,5 +150,57 @@ describe('trip defaults', () => {
     expect(origin.value).toBe('Los Angeles, CA')
     expect(distance.value).toBe('100')
     expect(form.querySelector('[type="submit"]').textContent).toBe('Enviar viagem')
+  })
+
+  it('ignores a prefilled starting odometer when the final reading is empty', async () => {
+    const onAdd = vi.fn().mockResolvedValue(true)
+    const { form } = renderForm({ state: { trips: [{ id: 1, odometerEnd: 45210.5 }] }, onAdd })
+    fillRequiredTrip(form)
+    await submit(form)
+
+    expect(onAdd).toHaveBeenCalledTimes(1)
+    expect(onAdd.mock.calls[0][0]).not.toHaveProperty('odometerStart')
+  })
+
+  it('refuses a distance that does not fit in the informed time', async () => {
+    const onAdd = vi.fn()
+    const { form } = renderForm({ onAdd })
+    fillRequiredTrip(form)
+    setInputValue(form.querySelector('input[type="number"][min="1"]'), '5000')
+    await submit(form)
+
+    expect(onAdd).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('dá 2.500 mi/h de média')
+  })
+
+  it('asks before registering a trip that overlaps another one of the same week', async () => {
+    const onAdd = vi.fn().mockResolvedValue(true)
+    const other = { id: 1, week: 1, origin: 'Fresno, CA', destination: 'Oakland, CA', departureDay: 'monday', departureTime: '09:00', arrivalDay: 'monday', arrivalTime: '12:00', miles: 150, ...buildWeeklyDateTimeRange('monday', '09:00', 'monday', '12:00') }
+    const { form } = renderForm({ state: { trips: [other] }, onAdd })
+    fillRequiredTrip(form)
+    await submit(form)
+
+    const dialog = document.querySelector('[role="alertdialog"]')
+    expect(dialog.textContent).toContain('Duas viagens no mesmo horário?')
+    expect(dialog.textContent).toContain('Fresno, CA → Oakland, CA')
+    expect(onAdd).not.toHaveBeenCalled()
+
+    await act(async () => {
+      dialog.querySelector('.react-confirm-confirm').click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(onAdd).toHaveBeenCalledTimes(1)
+  })
+
+  it('fills the way back of the last trip without copying its cargo', () => {
+    const last = { id: 1, week: 1, origin: 'Fresno, CA', destination: 'Oakland, CA', cargo: 'Uvas', departureDay: 'monday', departureTime: '09:00', arrivalDay: 'monday', arrivalTime: '12:00', miles: 150 }
+    const { form } = renderForm({ state: { trips: [last] } })
+    act(() => [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Fazer a volta')).click())
+
+    const cities = form.querySelectorAll('.react-city-autocomplete input')
+    expect([cities[0].value, cities[1].value]).toEqual(['Oakland, CA', 'Fresno, CA'])
+    expect(form.querySelector('input[type="number"][min="1"]').value).toBe('150')
+    expect(form.querySelector('[name="cargo"]')?.value ?? '').toBe('')
   })
 })

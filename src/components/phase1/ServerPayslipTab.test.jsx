@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   setServerCareerSnapshot: vi.fn(),
   getFinance: vi.fn(),
   configureAutoReserve: vi.fn(),
+  listContracts: vi.fn(),
 }))
 
 vi.mock('../../lib/payrollApi.js', () => ({
@@ -38,6 +39,7 @@ vi.mock('../../lib/financeApi.js', () => ({
     configureAutoReserve: mocks.configureAutoReserve,
   },
 }))
+vi.mock('../../lib/financingApi.js', () => ({ financingApi: { listContracts: mocks.listContracts } }))
 vi.mock('../../lib/careerApi.js', () => ({ careerApi: { get: mocks.getCareer } }))
 vi.mock('../../lib/careerServerState.js', () => ({ setServerCareerSnapshot: mocks.setServerCareerSnapshot }))
 
@@ -167,6 +169,8 @@ async function render(gameId = 'ats', careerOverrides = {}) {
   await flush()
 }
 
+const text = () => container.textContent.replace(/\u00a0/g, ' ')
+
 async function confirmDialog() {
   const dialog = document.querySelector('[role="alertdialog"]')
   expect(dialog).not.toBeNull()
@@ -198,6 +202,7 @@ beforeEach(() => {
   mocks.getPreview.mockReset().mockResolvedValue(preview())
   mocks.getCareer.mockReset().mockResolvedValue({ id: 'server-1', currentOperationalWeek: 5, currentPayrollMonth: 1, version: 2 })
   mocks.setServerCareerSnapshot.mockReset()
+  mocks.listContracts.mockReset().mockResolvedValue([])
   mocks.getFinance.mockReset().mockResolvedValue(finance())
   mocks.configureAutoReserve.mockReset().mockResolvedValue(finance({
     emergencyReserve: {
@@ -219,19 +224,18 @@ afterEach(() => {
 })
 
 describe('ServerPayslipTab confirmation safety', () => {
-  it('renders the legacy payslip hierarchy from the authoritative backend preview', async () => {
+  it('renders the payslip from the authoritative backend preview', async () => {
     await render('ats')
 
     expect(container.textContent).toContain('Gerar holerite')
-    expect(container.textContent).toContain('Route Overrun automático')
-    expect(container.textContent).toContain('Semana 4 • Segunda-feira')
-    expect(container.textContent).toContain('6h 59min trabalhadas • sem extra')
+    const day = container.querySelector('.worked-days .lines > div')
+    expect(day.textContent).toBe('Segunda-feiraSemana 46 h 59 min')
     expect(container.textContent).toContain('Federal Income Tax')
     expect(container.textContent).toContain('Social Security')
     expect(container.textContent).toContain('Salário líquido')
-    expect(container.textContent).toContain('Depósito total')
-    expect(container.textContent).toContain('Histórico de holerites')
-    expect(container.textContent).toContain('Adicionar automaticamente à reserva ao fechar a semana')
+    expect(text()).toContain('DepósitoUS$ 664,00')
+    expect(container.textContent).toContain('Semanas fechadas')
+    expect(container.textContent).toContain('Guardar uma parte na reserva a cada semana')
     expect(mocks.getFinance).toHaveBeenCalledWith('ats', 'server-1')
   })
 
@@ -251,7 +255,7 @@ describe('ServerPayslipTab confirmation safety', () => {
 
     await render('ats')
     setInputValue(container.querySelector('input[aria-label="Salário N1"]'), '1000')
-    const save = [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Salvar ajustes no servidor'))
+    const save = [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Salvar valores'))
     expect(save).not.toBeUndefined()
     await act(async () => save.click())
     await flush()
@@ -260,8 +264,8 @@ describe('ServerPayslipTab confirmation safety', () => {
       expectedOperationalWeek: 4,
       expectedPayrollMonth: null,
     }))
-    expect(container.textContent).toContain('Depósito total')
-    expect(container.textContent).toContain('US$ 800,00')
+    expect(mocks.updateSettings.mock.calls[0][2]).toMatchObject({ level1Gross: 1000 })
+    expect(text()).toContain('DepósitoUS$ 800,00')
   })
 
   it('persists automatic reserve configuration in the finance backend before generation', async () => {
@@ -271,7 +275,7 @@ describe('ServerPayslipTab confirmation safety', () => {
 
     const amount = container.querySelector('input[aria-label="Valor do aporte automático"]')
     setInputValue(amount, '75')
-    const save = [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Salvar configuração da reserva'))
+    const save = [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Salvar aporte'))
     expect(save).not.toBeUndefined()
     await act(async () => save.click())
     await flush()
@@ -291,9 +295,9 @@ describe('ServerPayslipTab confirmation safety', () => {
 
     await render('ats')
 
-    expect(container.textContent).toContain('Não foi possível carregar a folha')
-    expect(container.textContent).toContain('histórico local não será usado como substituto')
-    expect(container.textContent).not.toContain('Holerite gerado')
+    expect(container.querySelector('[role="alert"]').textContent).toContain('O holerite não carregou')
+    expect(container.textContent).not.toContain('Semanas fechadas')
+    expect(generateButton()).toBeUndefined()
   })
 
   it('does not show success while the payslip POST is still pending', async () => {
@@ -304,8 +308,8 @@ describe('ServerPayslipTab confirmation safety', () => {
     await act(async () => generateButton().click())
     await confirmDialog()
 
-    expect(container.textContent).toContain('Aguardando confirmação do servidor')
-    expect(document.body.textContent).not.toContain('Holerite gerado')
+    expect(container.textContent).toContain('Gerando holerite…')
+    expect(document.body.textContent).not.toContain('depositados')
 
     await act(async () => {
       resolvePost(payslip())
@@ -313,8 +317,9 @@ describe('ServerPayslipTab confirmation safety', () => {
       await Promise.resolve()
     })
 
-    expect(document.body.textContent).toContain('Holerite gerado')
-    expect(document.body.textContent).toContain('Semana 4 confirmado pelo servidor')
+    await flush()
+    expect(document.body.textContent).toContain('Semana 4 fechada')
+    expect(document.body.textContent).toContain('depositados')
   })
 
   it('keeps the operation unconfirmed after POST failure when GET reconciliation finds nothing', async () => {
@@ -326,9 +331,9 @@ describe('ServerPayslipTab confirmation safety', () => {
     await confirmDialog()
     await flush()
 
-    expect(document.body.textContent).toContain('Holerite não confirmado')
-    expect(document.body.textContent).toContain('Nenhum depósito será assumido nesta tela')
-    expect(container.textContent).toContain('Confirmação pendente de sincronização')
+    expect(document.body.textContent).not.toContain('depositados')
+    expect(container.querySelector('.note.warning').textContent).toContain('O servidor não confirmou a última operação')
+    expect(generateButton().disabled).toBe(true)
     expect(mocks.setServerCareerSnapshot).not.toHaveBeenCalled()
   })
 
@@ -342,9 +347,9 @@ describe('ServerPayslipTab confirmation safety', () => {
     await confirmDialog()
     await flush()
 
-    expect(document.body.textContent).toContain('Holerite confirmado')
-    expect(document.body.textContent).toContain('já existe no servidor e foi reconciliado')
-    expect(container.textContent).toContain('Crédito no saldo')
+    await flush()
+    expect(document.body.textContent).toContain('Semana 4 fechada')
+    expect(container.textContent).not.toContain('O servidor não confirmou a última operação')
     expect(mocks.getCareer).toHaveBeenCalledWith('ats', 'server-1')
   })
 
@@ -373,8 +378,47 @@ describe('ServerPayslipTab confirmation safety', () => {
     await confirmDialog()
     await flush()
 
-    expect(document.body.textContent).toContain('Fechamento confirmado')
-    expect(document.body.textContent).toContain('servidor já possui o fechamento da Semana 4')
+    await flush()
+    expect(document.body.textContent).toContain('Semana 4 encerrada')
     expect(mocks.getCareer).toHaveBeenCalledWith('ets2', 'server-1')
+  })
+
+  it('keeps the screen usable when the server refuses the payslip', async () => {
+    mocks.generatePayslip.mockRejectedValue(Object.assign(new Error('O aporte é maior que o depósito.'), { status: 422 }))
+
+    await render('ats')
+    await act(async () => generateButton().click())
+    await confirmDialog()
+    await flush()
+
+    expect(document.body.textContent).toContain('O holerite não foi gerado')
+    expect(container.querySelector('.note.warning')).toBeNull()
+    expect(generateButton().disabled).toBe(false)
+  })
+
+  it('warns about the installments that leave the balance with this payslip', async () => {
+    mocks.listContracts.mockResolvedValue([{
+      id: 'loan-1',
+      status: 'ACTIVE',
+      currentScheduleVersion: 1,
+      installments: [{ id: 'i-1', scheduleVersion: 1, installmentNumber: 1, dueOperationalWeek: 4, scheduledAmount: 61.25, paidAmount: 0, status: 'SCHEDULED' }],
+    }])
+
+    await render('ats')
+
+    expect(text()).toContain('Parcelas de US$ 61,25 vencem agora.')
+  })
+
+  it('shows European taxes in Portuguese', async () => {
+    mocks.getPreview.mockResolvedValue(preview({
+      displayCurrency: 'EUR',
+      lines: [{ code: 'INCOME_TAX', label: 'Income Tax', type: 'DEDUCTION', amount: 80 }, { code: 'PENSION_INSURANCE', label: 'Pension insurance', type: 'DEDUCTION', amount: 52 }],
+    }))
+
+    await render('ets2')
+
+    expect(text()).toContain('Imposto de renda')
+    expect(text()).toContain('Previdência')
+    expect(text()).not.toContain('Pension insurance')
   })
 })

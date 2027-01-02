@@ -6,40 +6,34 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveCareers } from '../../lib/storage.js'
 import SessionNavigation from './SessionNavigation.jsx'
 
-const { authState } = vi.hoisted(() => ({
-  authState: {
-    isAuthenticated: true,
-    user: { id: 'user-session', displayName: 'Road Driver' },
-    logout: vi.fn(async () => {}),
-  },
-}))
+const { authState } = vi.hoisted(() => ({ authState: {} }))
 
-vi.mock('./AuthProvider.jsx', () => ({
-  useAuth: () => authState,
-}))
+vi.mock('./AuthProvider.jsx', () => ({ useAuth: () => authState }))
 
 let container
 let root
+
+function render() {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  act(() => root.render(<SessionNavigation />))
+}
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   localStorage.clear()
   window.location.hash = '#/'
+  Object.assign(authState, {
+    isAuthenticated: true,
+    waitingForAccount: false,
+    user: { id: 'user-session', displayName: 'Road Driver' },
+    logout: vi.fn(async () => {}),
+  })
   saveCareers([{
-    id: 'ats-local-session',
-    gameId: 'ats',
-    driverName: 'Road Driver',
-    city: 'Phoenix, AZ',
-    company: 'Session Freight',
-    stateCode: 'AZ',
-    currency: 'USD',
-    exchangeRate: 1,
-    exchangeRateAsOf: '2026-08-01',
+    id: 'ats-local-session', gameId: 'ats', driverName: 'Road Driver', city: 'Phoenix, AZ', company: 'Session Freight',
+    stateCode: 'AZ', currency: 'USD', exchangeRate: 1, exchangeRateAsOf: '2026-08-01',
   }], 'ats')
-  container = document.createElement('div')
-  document.body.appendChild(container)
-  root = createRoot(container)
-  act(() => root.render(<SessionNavigation />))
 })
 
 afterEach(() => {
@@ -51,24 +45,30 @@ afterEach(() => {
   container = null
 })
 
-describe('SessionNavigation career migration notice', () => {
-  it('detects pending local careers immediately for an authenticated account', () => {
+describe('SessionNavigation', () => {
+  it('keeps the account in a menu and offers to bring local careers', () => {
+    render()
+    expect(container.querySelector('.session-migration-link')).toBeNull()
+    act(() => container.querySelector('.account-menu-button').click())
+
     const link = container.querySelector('.session-migration-link')
-    expect(link).not.toBeNull()
-    expect(link.textContent).toContain('Migrar 1 carreira')
+    expect(link.textContent).toContain('Levar 1 carreira para a conta')
     expect(link.getAttribute('href')).toBe('#/account')
+
+    act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(container.querySelector('.session-migration-link')).toBeNull()
   })
 
-  it('marks the document only while the fixed account bar is visible', async () => {
-    expect(document.documentElement.getAttribute('data-session-account-bar')).toBe('visible')
+  it('offers login right away to people without an account', () => {
+    Object.assign(authState, { isAuthenticated: false, user: null })
+    render()
+    expect(container.querySelector('.app-bar-login')?.getAttribute('href')).toBe('#/login')
+  })
 
-    await act(async () => {
-      window.location.hash = '#/account'
-      window.dispatchEvent(new HashChangeEvent('hashchange'))
-      await Promise.resolve()
-    })
-
-    expect(container.querySelector('.session-account-bar')).toBeNull()
-    expect(document.documentElement.hasAttribute('data-session-account-bar')).toBe(false)
+  it('only reports the connection to people who already used an account here', () => {
+    Object.assign(authState, { isAuthenticated: false, user: null, waitingForAccount: true })
+    render()
+    expect(container.querySelector('.app-bar-login')).toBeNull()
+    expect(container.textContent).toContain('Conectando')
   })
 })

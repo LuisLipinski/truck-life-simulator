@@ -81,7 +81,7 @@ afterEach(() => {
 })
 
 describe('public authentication pages', () => {
-  it('logs in using the API contract, keeps the token in memory and redirects to My Account', async () => {
+  it('logs in using the API contract, keeps the token in memory and returns to the home page', async () => {
     globalThis.fetch = vi.fn(async () => response(200, {
       accessToken: 'access-token-only-in-memory',
       tokenType: 'Bearer',
@@ -100,10 +100,9 @@ describe('public authentication pages', () => {
     }))
     expect(requestBody()).toEqual({ email: 'motorista@example.com', password: 'uma senha segura' })
     expect(getAccessSession()).toMatchObject({ accessToken: 'access-token-only-in-memory', tokenType: 'Bearer' })
-    expect(localStorage.length).toBe(0)
+    expect(JSON.stringify({ ...localStorage })).not.toContain('access-token-only-in-memory')
     expect(sessionStorage.length).toBe(0)
-    expect(window.location.hash).toBe('#/account')
-    expect(container.textContent).toContain('Login realizado')
+    expect(window.location.hash).toBe('#/')
   })
 
   it('returns to the protected destination after a successful login', async () => {
@@ -153,15 +152,25 @@ describe('public authentication pages', () => {
     expect(container.querySelector('a[href="#/verify-email?email=pending%40example.com"]')).not.toBeNull()
   })
 
-  it('registers with displayName, email and password and redirects to login', async () => {
-    globalThis.fetch = vi.fn(async () => response(202))
-    render(<RegisterPage />)
+  function fillRegistration() {
     setInput('#register-name', ' Maria Estrada ')
     setInput('#register-email', 'maria@example.com')
     setInput('#register-password', 'senha com 12+')
     setInput('#register-confirmation', 'senha com 12+')
+  }
 
+  async function register() {
+    render(<RegisterPage />)
+    fillRegistration()
     await submit()
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
+  }
+
+  it('registers with displayName, email and password and signs in right away', async () => {
+    globalThis.fetch = vi.fn()
+      .mockResolvedValueOnce(response(202))
+      .mockResolvedValueOnce(response(200, { accessToken: 'new-account-token', tokenType: 'Bearer', expiresIn: 900 }))
+    await register()
 
     expect(globalThis.fetch.mock.calls[0][0]).toBe(`${API_BASE_URL}/api/v1/auth/register`)
     expect(requestBody()).toEqual({
@@ -169,8 +178,28 @@ describe('public authentication pages', () => {
       email: 'maria@example.com',
       password: 'senha com 12+',
     })
+    expect(globalThis.fetch.mock.calls[1][0]).toBe(`${API_BASE_URL}/api/v1/auth/login`)
+    expect(getAccessSession()).toMatchObject({ accessToken: 'new-account-token' })
+    expect(window.location.hash).toBe('#/')
+  })
+
+  it('tells the person when the e-mail already has an account', async () => {
+    globalThis.fetch = vi.fn()
+      .mockResolvedValueOnce(response(202))
+      .mockResolvedValueOnce(response(401, { code: 'INVALID_CREDENTIALS' }, { 'content-type': 'application/problem+json' }))
+    await register()
+
+    expect(container.textContent).toContain('Este e-mail já tem conta')
+    expect(container.querySelector('a[href="#/login?email=maria%40example.com"]')).not.toBeNull()
+  })
+
+  it('sends the person to the login page when the account was created but signing in failed', async () => {
+    globalThis.fetch = vi.fn()
+      .mockResolvedValueOnce(response(202))
+      .mockResolvedValue(response(500, { code: 'INTERNAL_ERROR' }, { 'content-type': 'application/problem+json' }))
+    await register()
+
     expect(window.location.hash).toBe('#/login?registered=1&email=maria%40example.com')
-    expect(container.textContent).toContain('Solicitação recebida')
   })
 
   it('shows the post-registration guidance on the login screen', () => {
@@ -233,7 +262,7 @@ describe('public authentication pages', () => {
 
     await submit()
 
-    expect(container.textContent).toContain('Recuperação ainda em ativação')
-    expect(container.textContent).toContain('será liberado assim que a API concluir')
+    expect(container.textContent).toContain('Recuperação de senha indisponível')
+    expect(container.textContent).toContain('entre e troque em Minha conta')
   })
 })

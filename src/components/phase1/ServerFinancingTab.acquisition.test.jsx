@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     success: vi.fn(),
     error: vi.fn(),
     info: vi.fn(),
+    warning: vi.fn(),
   },
 }))
 
@@ -135,6 +136,16 @@ function setSelect(select, value) {
   })
 }
 
+const field = (name) => container.querySelector(`[name="${name}"]`)
+
+function fillTruck(values) {
+  Object.entries(values).forEach(([name, value]) => {
+    const input = field(name)
+    if (input.tagName === 'SELECT') setSelect(input, value)
+    else setInput(input, value)
+  })
+}
+
 async function render() {
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -177,15 +188,10 @@ describe('ServerFinancingTab truck acquisition', () => {
 
     await render()
 
-    const section = [...container.querySelectorAll('section')].find((item) => item.textContent.includes('Adquirir caminhão'))
+    const section = [...container.querySelectorAll('section')].find((item) => item.textContent.includes('Comprar o primeiro caminhão'))
     expect(section).not.toBeNull()
 
-    const inputs = section.querySelectorAll('input')
-    setInput(inputs[0], 'Peterbilt')
-    setInput(inputs[1], '579')
-    setInput(inputs[2], '2025')
-    setInput(inputs[3], '12500')
-    setInput(inputs[4], '80000')
+    fillTruck({ make: 'Peterbilt', model: '579', year: '2025', odometer: '12500', price: '80.000,00' })
 
     await act(async () => {
       section.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
@@ -211,8 +217,9 @@ describe('ServerFinancingTab truck acquisition', () => {
       }),
     )
     expect(mocks.financing.createContract).not.toHaveBeenCalled()
-    expect(container.textContent).toContain('Fase 2 desbloqueada')
-    expect(container.textContent).toContain('Peterbilt 579')
+    expect(mocks.confirm.mock.calls[0][0].message).toContain('A Fase 2 ainda não tem viagens nem renda')
+    expect(mocks.toast.success).toHaveBeenCalledWith(expect.stringContaining('Peterbilt 579 é seu'), expect.anything())
+    expect(field('make')).toBeNull()
   })
 
   it('forces used truck financing to use the headquarters jurisdiction without a selectable state', async () => {
@@ -220,19 +227,9 @@ describe('ServerFinancingTab truck acquisition', () => {
 
     await render()
 
-    const section = [...container.querySelectorAll('section')].find((item) => item.textContent.includes('Adquirir caminhão'))
-    let selects = section.querySelectorAll('select')
-    setSelect(selects[0], 'USED')
-    await flush()
-    selects = section.querySelectorAll('select')
-    setSelect(selects[1], 'FINANCED')
-
-    const inputs = section.querySelectorAll('input')
-    setInput(inputs[1], 'Kenworth')
-    setInput(inputs[2], 'T680')
-    setInput(inputs[3], '2024')
-    setInput(inputs[4], '250000')
-    setInput(inputs[5], '50000')
+    const section = [...container.querySelectorAll('section')].find((item) => item.textContent.includes('Comprar o primeiro caminhão'))
+    fillTruck({ condition: 'USED', payment: 'FINANCED', make: 'Kenworth', model: 'T680', year: '2024', odometer: '250000', price: '50000' })
+    expect(field('location')).toBeNull()
 
     await act(async () => {
       section.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
@@ -240,7 +237,7 @@ describe('ServerFinancingTab truck acquisition', () => {
     })
     await flush()
 
-    expect(section.textContent).toContain('Caminhão usado usa obrigatoriamente a jurisdição da sede atual da carreira.')
+    expect(section.textContent).toContain('Usado segue as regras da sua sede, Arizona.')
     expect(mocks.vehicles.financingOffers).toHaveBeenCalledWith(
       'ats',
       'career-server',
@@ -295,16 +292,8 @@ describe('ServerFinancingTab truck acquisition', () => {
 
     await render()
 
-    const section = [...container.querySelectorAll('section')].find((item) => item.textContent.includes('Adquirir caminhão'))
-    const inputs = section.querySelectorAll('input')
-    setInput(inputs[0], 'Kenworth')
-    setInput(inputs[1], 'T680')
-    setInput(inputs[2], '2026')
-    setInput(inputs[3], '0')
-    setInput(inputs[4], '100000')
-    const selects = section.querySelectorAll('select')
-    setSelect(selects[1], 'TX')
-    setSelect(selects[2], 'FINANCED')
+    const section = [...container.querySelectorAll('section')].find((item) => item.textContent.includes('Comprar o primeiro caminhão'))
+    fillTruck({ make: 'Kenworth', model: 'T680', year: '2026', odometer: '0', price: '100000', location: 'TX', payment: 'FINANCED' })
 
     await act(async () => {
       section.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
@@ -350,5 +339,17 @@ describe('ServerFinancingTab truck acquisition', () => {
     expect(payload).not.toHaveProperty('principal')
     expect(payload).not.toHaveProperty('installmentAmount')
     expect(mocks.financing.createContract).not.toHaveBeenCalled()
+  })
+
+  it('asks for nothing on the server while the price is missing or invalid', async () => {
+    await render()
+    fillTruck({ make: 'Kenworth', model: 'T680', price: '100,1234' })
+    await act(async () => {
+      container.querySelector('[name="make"]').closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+
+    expect(mocks.toast.error).toHaveBeenCalledWith(expect.stringContaining('Informe o preço de compra'))
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(mocks.vehicles.acquire).not.toHaveBeenCalled()
   })
 })

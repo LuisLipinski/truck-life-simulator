@@ -68,8 +68,8 @@ describe('FinancesTab reserve integration', () => {
     await act(async () => applyButton.click())
 
     const dialog = document.querySelector('[role="alertdialog"]')
-    expect(dialog.textContent).toContain('$100.00')
-    expect(dialog.textContent).toContain('reserva de emergência não será alterada')
+    expect(dialog.textContent).toMatch(/US\$\s100,00/)
+    expect(dialog.textContent).toContain('A reserva não muda')
     await act(async () => {
       dialog.querySelector('.react-confirm-confirm').click()
       await Promise.resolve()
@@ -84,13 +84,13 @@ describe('FinancesTab reserve integration', () => {
 
   it('shows the editable manual balance with exactly two decimal places', () => {
     renderFinance(baseState({ balance: 475.54999999999995 }))
-    const balanceInput = container.querySelector('.finance-card input[inputmode="decimal"]')
-    expect(balanceInput.value).toBe('475.55')
+    const balanceInput = container.querySelector('[name="manualBalance"]')
+    expect(balanceInput.value).toBe('475,55')
   })
 
   it('accepts comma decimals for reserve deposits and stores cents exactly', () => {
     const { commit } = renderFinance(baseState({ balance: 500, emergencyReserve: 200 }))
-    const addInput = container.querySelector('.reserve-inline-action input[placeholder="0.00"]')
+    const addInput = container.querySelector('[name="reserveDeposit"]')
     setInputValue(addInput, '200,12')
     const addButton = [...container.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Adicionar')
     act(() => addButton.click())
@@ -102,8 +102,8 @@ describe('FinancesTab reserve integration', () => {
 
   it('rejects monetary values with more than two decimal places', () => {
     const { commit } = renderFinance(baseState({ balance: 500, emergencyReserve: 200 }))
-    const addInput = container.querySelector('.reserve-inline-action input[placeholder="0.00"]')
-    setInputValue(addInput, '10.123')
+    const addInput = container.querySelector('[name="reserveDeposit"]')
+    setInputValue(addInput, '10,1234')
     const addButton = [...container.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Adicionar')
     act(() => addButton.click())
 
@@ -117,8 +117,8 @@ describe('FinancesTab reserve integration', () => {
       emergencyReserve: 1602.6299999999999,
     }))
 
-    const amount = container.querySelector('input[placeholder="Valor"]')
-    const reason = container.querySelector('input[placeholder="Motivo do resgate"]')
+    const amount = container.querySelector('[name="reserveWithdrawal"]')
+    const reason = container.querySelector('[name="reserveReason"]')
     setInputValue(amount, '1602.63')
     setInputValue(reason, 'teste')
 
@@ -135,13 +135,13 @@ describe('FinancesTab reserve integration', () => {
       value: 1602.63,
       reserve: 0,
     })
-    expect(document.body.textContent).toContain('$1,602.63 transferidos da reserva para o saldo disponível.')
+    expect(document.body.textContent).toMatch(/US\$\s1\.602,63/)
   })
 
   it('shows a standardized error toast when withdrawal exceeds the reserve', () => {
     const { commit } = renderFinance(baseState({ emergencyReserve: 100 }))
-    setInputValue(container.querySelector('input[placeholder="Valor"]'), '100.01')
-    setInputValue(container.querySelector('input[placeholder="Motivo do resgate"]'), 'teste')
+    setInputValue(container.querySelector('[name="reserveWithdrawal"]'), '100.01')
+    setInputValue(container.querySelector('[name="reserveReason"]'), 'teste')
 
     const button = [...container.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Usar reserva')
     act(() => button.click())
@@ -155,7 +155,7 @@ describe('FinancesTab reserve integration', () => {
 
   it('moves an added reserve amount without changing total personal assets', () => {
     const { commit } = renderFinance(baseState({ balance: 500, emergencyReserve: 200 }))
-    const addInput = container.querySelector('.reserve-inline-action input[placeholder="0.00"]')
+    const addInput = container.querySelector('[name="reserveDeposit"]')
     setInputValue(addInput, '125.55')
     const addButton = [...container.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Adicionar')
     act(() => addButton.click())

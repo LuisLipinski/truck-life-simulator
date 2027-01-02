@@ -21,24 +21,24 @@ afterEach(() => {
 
 describe('public authentication routes', () => {
   it.each([
-    ['#/login', 'Entre para continuar'],
-    ['#/register', 'Comece sua jornada'],
-    ['#/verify-email', 'Confirme seu e-mail'],
+    ['#/login', 'Entrar'],
+    ['#/register', 'Criar conta'],
+    ['#/verify-email', 'Confirmar o e-mail'],
     ['#/forgot-password', 'Esqueceu sua senha?'],
-    ['#/reset-password', 'Redefina seu acesso'],
+    ['#/reset-password', 'Criar nova senha'],
   ])('renders %s through the application hash router', async (hash, title) => {
     window.location.hash = hash
     await act(async () => root.render(<App />))
-    expect(document.querySelector('.auth-form-panel')?.textContent).toContain(title)
+    expect(document.querySelector('.auth-shell h1')?.textContent).toBe(title)
   })
 
   it('exposes account actions without blocking local careers on the home page', async () => {
     window.location.hash = '#/'
     await act(async () => root.render(<App />))
 
-    expect(document.querySelector('a[href="#/login"]')?.textContent).toBe('Entrar')
-    expect(document.querySelector('a[href="#/register"]')?.textContent).toBe('Criar conta')
-    expect(document.querySelector('.game-grid')).not.toBeNull()
-    expect(document.body.textContent).toContain('continua disponível sem login')
+    expect(document.querySelector('a[href="#/register"]')?.textContent).toBe('crie uma conta')
+    expect(document.querySelector('a[href="#/ats"]')).not.toBeNull()
+    expect(document.querySelector('a[href="#/ets2"]')).not.toBeNull()
+    expect(document.body.textContent).toContain('Dá para jogar sem conta')
   })
 })

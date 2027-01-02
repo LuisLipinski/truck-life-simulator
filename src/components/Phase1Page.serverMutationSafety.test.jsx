@@ -211,6 +211,7 @@ beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   localStorage.clear()
   sessionStorage.clear()
+  window.location.hash = ''
   clearServerCareerState()
   window.scrollTo = vi.fn()
   window.requestAnimationFrame = (callback) => { callback(); return 1 }
@@ -354,13 +355,13 @@ describe('Phase1Page server mutation safety', () => {
     await renderPage()
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
 
-    expect(container.textContent).toContain('$1,800.00')
+    expect(container.textContent.replace(/\u00a0/g, ' ')).toContain('US$ 1.800,00')
     await clickButton('Financeiro')
     await clickButton('Histórico')
     expect(mocks.listLedger).toHaveBeenCalledWith('ats', serverCareerId, 100, expect.objectContaining({ signal: expect.anything() }))
     expect(mocks.listPayslips).toHaveBeenCalledWith('ats', serverCareerId, expect.objectContaining({ signal: expect.anything() }))
     expect(container.textContent).toContain('Despesas mensais aplicadas')
-    const summaryValues = [...container.querySelectorAll('.history-summary strong')].map((item) => item.textContent)
+    const summaryValues = [...container.querySelectorAll('.history-summary-grid .stat strong')].map((item) => item.textContent)
     expect(summaryValues.slice(0, 3)).toEqual(['1', '1', '1'])
   })
 
@@ -381,8 +382,8 @@ describe('Phase1Page server mutation safety', () => {
     })
 
     expect(mocks.deleteTrip).toHaveBeenCalledWith('ats', serverCareerId, 'trip-server-1')
-    expect(document.body.textContent).toContain('A viagem foi excluída no servidor, mas a lista não pôde ser recarregada agora')
-    expect(document.body.textContent).not.toContain('Exclusão não concluída')
+    expect(document.body.textContent).toContain('A viagem foi excluída, mas a lista não atualizou')
+    expect(document.body.textContent).not.toContain('Viagem não excluída')
   })
 
   it('renders server-backed financial controls without enabling the local finance flow', async () => {
@@ -400,19 +401,19 @@ describe('Phase1Page server mutation safety', () => {
   it('opens the server-backed loans and financing screen without local fallback', async () => {
     await renderPage()
     await clickButton('Financeiro')
-    await clickButton('Empréstimos e Financiamentos')
+    await clickButton('Empréstimos')
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
 
     expect(mocks.listFinancingContracts).toHaveBeenCalledWith('ats', serverCareerId)
-    expect(container.textContent).toContain('Consultar ofertas da sua jurisdição')
-    expect(container.textContent).toContain('Nenhum empréstimo ou financiamento contratado nesta carreira.')
-    expect(container.textContent).not.toContain('Empréstimos e financiamentos exigem uma carreira server-side')
+    expect(container.textContent).toContain('Pedir um empréstimo')
+    expect(container.textContent).toContain('Comprar o primeiro caminhão')
+    expect(container.textContent).not.toContain('Empréstimos precisam de uma conta')
   })
 
   it('renders server-backed incidents and qualifications instead of the migration guards', async () => {
     await renderPage()
     await clickButton('Diário de Bordo')
-    await clickButton('Infrações e Acidentes')
+    await clickButton('Ocorrências')
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
 
     expect(mocks.listIncidents).toHaveBeenCalledWith('ats', serverCareerId)
@@ -459,8 +460,7 @@ describe('Phase1Page server mutation safety', () => {
 
     await act(async () => companyEdit.click())
     expect(document.body.textContent).toContain('Quando a troca passa a valer?')
-    expect(document.body.textContent).toContain('Válida a partir de')
-    expect(document.body.textContent).not.toContain('Dia da semana efetivo')
+    expect(document.body.textContent).toContain('O ATS não tem calendário, então vale o dia da semana.')
 
     close = document.querySelector('button[aria-label="Fechar edição"]')
     await act(async () => close.click())
@@ -468,8 +468,33 @@ describe('Phase1Page server mutation safety', () => {
     await act(async () => baseEdit.click())
     expect(document.body.textContent).toContain('Nova cidade-base')
     expect(document.body.textContent).toContain('Quando a mudança passa a valer?')
-    expect(document.body.textContent).toContain('Válida a partir de')
-    expect(document.body.textContent).not.toContain('Dia da semana efetivo')
+    expect(document.body.textContent).toContain('O ATS não tem calendário, então vale o dia da semana.')
+  })
+
+  it('stops taking trips once the truck purchase ended the employment', async () => {
+    setServerCareerSnapshot('ats', localCareerId, {
+      id: serverCareerId,
+      driverName: 'Server Driver',
+      companyName: 'Server Logistics',
+      currentLevel: 1,
+      currentPhase: 2,
+      balance: 5000,
+      baseCurrency: 'USD',
+      displayCurrency: 'USD',
+      exchangeRate: 1,
+      stateCode: 'CA',
+      baseCity: 'Los Angeles, CA',
+      currentOperationalWeek: 2,
+      version: 4,
+    })
+
+    await renderPage()
+    expect(container.querySelector('.career-road').textContent).toContain('Fase 1 encerrada no Nível 1')
+    expect(container.querySelector('.next-step').textContent).toContain('Fechar o último holerite')
+
+    await clickButton('Diário de Bordo')
+    expect(container.querySelector('.trip-form')).toBeNull()
+    expect(container.textContent).toContain('As viagens de empregado terminaram')
   })
 
 })

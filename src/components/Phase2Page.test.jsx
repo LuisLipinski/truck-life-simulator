@@ -24,6 +24,7 @@ vi.mock('./GameContext.jsx', () => ({
     shortName: 'ATS',
     distanceUnit: 'mi',
     companyPlaceholder: 'Pacific Horizon Logistics',
+    routes: { phase1: '/phase1' },
     stateOptions: [
       { code: 'AZ', name: 'Arizona' },
       { code: 'TX', name: 'Texas' },
@@ -170,35 +171,49 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('Phase2Page mandatory transition onboarding', () => {
-  it('blocks the screen with the transition modal and shows the termination settlement', async () => {
+const field = (name) => container.querySelector(`[name="${name}"]`)
+
+async function submitTransition() {
+  await act(async () => {
+    container.querySelector('.phase2-transition form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await Promise.resolve()
+  })
+  await flush()
+}
+
+describe('Phase2Page transition', () => {
+  it('asks for the carrier before Phase 2 starts and shows the settlement with the old company', async () => {
     await render()
 
-    const dialog = container.querySelector('[role="dialog"]')
-    expect(dialog).not.toBeNull()
-    expect(dialog.textContent).toContain('Você chegou à Fase 2')
-    expect(dialog.textContent).toContain('Rescisão com Road Logistics')
-    expect(dialog.textContent).toContain('Arizona')
-    expect(dialog.textContent).toContain('Saída voluntária sem severance pay estatutário.')
-    expect(dialog.textContent).toContain('Holerites e salários normais permanecem separados')
-    expect(dialog.querySelector('button[type="button"]')).toBeNull()
-    expect(document.body.style.overflow).toBe('hidden')
+    const section = container.querySelector('.phase2-transition')
+    expect(section.textContent).toContain('Falta combinar com quem você vai rodar')
+    expect(section.textContent).toContain('Saída da Road LogisticsArizona, semana 5')
+    expect(section.textContent).toContain('Saída voluntária sem severance pay estatutário.')
+    expect(section.textContent).toContain('Salários pendentes continuam vindo pelo holerite')
+    expect(container.textContent).not.toContain('A Fase 2 ainda está em construção')
   })
 
-  it('continues with the current company and creates the carrier contract before releasing the modal', async () => {
-    mocks.phase2.completeTransition.mockResolvedValue(completed())
-
+  it('leaves the way back open, without trapping the person on the form', async () => {
     await render()
 
-    const dialog = container.querySelector('[role="dialog"]')
-    const selects = dialog.querySelectorAll('select')
-    setSelect(selects[1], 'MONDAY')
+    expect(container.querySelector('.back-link')).not.toBeNull()
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.body.style.overflow).toBe('')
+  })
 
-    await act(async () => {
-      dialog.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-      await Promise.resolve()
-    })
-    await flush()
+  it('explains what is missing instead of sending an incomplete form', async () => {
+    await render()
+    await submitTransition()
+
+    expect(container.querySelector('[role="alert"]').textContent).toBe('Escolha o dia em que a mudança passa a valer.')
+    expect(mocks.phase2.completeTransition).not.toHaveBeenCalled()
+  })
+
+  it('continues with the current company', async () => {
+    mocks.phase2.completeTransition.mockResolvedValue(completed())
+    await render()
+    setSelect(field('effectiveDay'), 'MONDAY')
+    await submitTransition()
 
     expect(mocks.phase2.completeTransition).toHaveBeenCalledTimes(1)
     expect(mocks.phase2.completeTransition).toHaveBeenCalledWith(
@@ -214,15 +229,14 @@ describe('Phase2Page mandatory transition onboarding', () => {
     expect(body.operationId).toEqual(expect.any(String))
     expect(body).not.toHaveProperty('carrierName')
     expect(body).not.toHaveProperty('carrierStateCode')
-    expect(container.querySelector('[role="dialog"]')).toBeNull()
-    expect(container.textContent).toContain('Contrato de agregado')
-    expect(container.textContent).toContain('Road Logistics')
-    expect(container.textContent).toContain('ATS:AZ')
+    expect(container.querySelector('.phase2-transition')).toBeNull()
+    expect(container.textContent).toContain('Agregado da Road Logistics')
+    expect(container.textContent).toContain('A Fase 2 ainda está em construção')
     expect(mocks.careerGet).toHaveBeenCalledWith('ats', 'career-server')
     expect(mocks.setSnapshot).toHaveBeenCalled()
   })
 
-  it('requires name and state for a different ATS carrier and sends that jurisdiction to the backend', async () => {
+  it('requires name and state for a different carrier and sends that jurisdiction to the backend', async () => {
     mocks.phase2.completeTransition.mockResolvedValue(completed({
       selectedAffiliation: 'OTHER_COMPANY',
       carrierContract: {
@@ -230,30 +244,15 @@ describe('Phase2Page mandatory transition onboarding', () => {
         carrierName: 'Texas Haul',
         affiliationOrigin: 'OTHER_COMPANY',
         jurisdictionStateCode: 'TX',
-        compensationRuleKey: 'ATS:TX',
         startedEffectiveDay: 'TUESDAY',
       },
     }))
-
     await render()
-
-    let dialog = container.querySelector('[role="dialog"]')
-    let selects = dialog.querySelectorAll('select')
-    setSelect(selects[0], 'OTHER_COMPANY')
-    await flush()
-
-    dialog = container.querySelector('[role="dialog"]')
-    selects = dialog.querySelectorAll('select')
-    const companyInput = dialog.querySelector('input:not([readonly])')
-    setInput(companyInput, 'Texas Haul')
-    setSelect(selects[1], 'TX')
-    setSelect(selects[2], 'TUESDAY')
-
-    await act(async () => {
-      dialog.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-      await Promise.resolve()
-    })
-    await flush()
+    setSelect(field('affiliation'), 'OTHER_COMPANY')
+    setInput(field('carrierName'), 'Texas Haul')
+    setSelect(field('carrierLocation'), 'TX')
+    setSelect(field('effectiveDay'), 'TUESDAY')
+    await submitTransition()
 
     expect(mocks.phase2.completeTransition).toHaveBeenCalledWith(
       'ats',
@@ -266,7 +265,21 @@ describe('Phase2Page mandatory transition onboarding', () => {
         expectedBalance: '10000.00',
       }),
     )
-    expect(container.textContent).toContain('Texas Haul')
-    expect(container.textContent).toContain('ATS:TX')
+    expect(container.textContent).toContain('Agregado da Texas Haul')
+    expect(container.textContent).toContain('Semana 5, terça-feira')
+  })
+
+  it('repeats a request without answer under the same operation number', async () => {
+    mocks.phase2.completeTransition
+      .mockRejectedValueOnce(new Error('O servidor não respondeu.'))
+      .mockResolvedValueOnce(completed())
+    await render()
+    setSelect(field('effectiveDay'), 'MONDAY')
+    await submitTransition()
+    expect(container.querySelector('[role="alert"]').textContent).toContain('O servidor não respondeu.')
+    await submitTransition()
+
+    const [first, second] = mocks.phase2.completeTransition.mock.calls.map((call) => call[2].operationId)
+    expect(second).toBe(first)
   })
 })

@@ -89,6 +89,6 @@ describe('HistoryTab premium access', () => {
     expect(container.querySelectorAll('table').length).toBeGreaterThanOrEqual(3)
     expect(container.querySelectorAll('svg').length).toBeGreaterThanOrEqual(1)
     expect(container.textContent).toContain('Primeiro')
-    expect(container.textContent).toContain('Eventos da carreira')
+    expect(container.textContent).toContain('Mudanças na carreira')
   })
 })
