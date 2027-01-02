@@ -4,6 +4,7 @@ import { careerApi } from '../../lib/careerApi.js'
 import { setServerCareerSnapshot } from '../../lib/careerServerState.js'
 import { cdlApi } from '../../lib/cdlApi.js'
 import { formatCurrency } from '../../lib/money.js'
+import { payrollApi } from '../../lib/payrollApi.js'
 import { CAREER_UPDATED_EVENT } from '../../lib/storage.js'
 import { WEEKDAY_OPTIONS } from '../../lib/tripWeek.js'
 import { useConfirm } from '../ConfirmProvider.jsx'
@@ -23,6 +24,7 @@ export default function CdlTab({ career, onOpenTab, onObtained }) {
   const [carrierName, setCarrierName] = useState('')
   const [effectiveDay, setEffectiveDay] = useState(WEEKDAY_OPTIONS[0].value)
   const [busy, setBusy] = useState(false)
+  const [settlement, setSettlement] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -30,6 +32,9 @@ export default function CdlTab({ career, onOpenTab, onObtained }) {
     cdlApi.status(game.id, career.serverCareerId, { signal: controller.signal })
       .then((next) => { if (!controller.signal.aborted) setStatus(next) })
       .catch((nextError) => { if (!controller.signal.aborted) setError(nextError) })
+    payrollApi.getEmploymentSettlement(game.id, career.serverCareerId, { signal: controller.signal })
+      .then((quote) => { if (!controller.signal.aborted) setSettlement(Number(quote?.amount || 0)) })
+      .catch(() => { /* É só uma prévia: quem calcula e paga a rescisão é o servidor. */ })
     return () => controller.abort()
   }, [attempt, career.serverCareerId, career.serverVersion, game.id])
 
@@ -59,7 +64,7 @@ export default function CdlTab({ career, onOpenTab, onObtained }) {
       title: 'Tirar a CDL?',
       message: `Você sai da ${status.companyName || 'empresa de entregas'} e começa na ${carrier} como caminhoneiro de Nível 1. ${sponsored
         ? `A transportadora paga o curso, e você fica nela até o Nível 2. Se sair antes, devolve ${money(price)}.`
-        : `${money(price)} saem do saldo.`} A Fase 0 termina aqui.`,
+        : `${money(price)} saem do saldo.`}${settlement > 0 ? ` A rescisão de ${money(settlement)} cai no saldo.` : ''} A Fase 0 termina aqui.`,
       confirmLabel: 'Tirar a CDL',
       tone: 'success',
     })

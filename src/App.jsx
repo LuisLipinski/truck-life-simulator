@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { isCourierCareer } from './config/courier.js'
 import { gameIdFromPath, getGame } from './config/games.js'
 import { CAREER_UPDATED_EVENT, getActiveCareerId, getCareer } from './lib/storage.js'
@@ -59,8 +59,11 @@ export default function App() {
     page = <Phase2Page career={career} onBack={() => { window.location.hash = `#${game.routes.phases}?career=${encodeURIComponent(careerId || '')}` }} />
   }
 
-  return page ? (
-    <CareerSyncGate>
+  if (!page) return <HomePage />
+  // A nova carreira não depende da lista da conta: esperar por ela apagaria o que já foi digitado.
+  const Gate = path === game.routes.new ? Fragment : CareerSyncGate
+  return (
+    <Gate>
       <GameProvider
         key={`${game.id}:${path}:${career?.countryCode || career?.stateCode || ''}:${career?.city || ''}:${career?.currency || ''}:${career?.exchangeRate || ''}:${isCourierCareer(career) ? 'courier' : ''}`}
         gameId={game.id}
@@ -77,6 +80,6 @@ export default function App() {
       >
         {page}
       </GameProvider>
-    </CareerSyncGate>
-  ) : <HomePage />
+    </Gate>
+  )
 }

@@ -42,7 +42,7 @@ export function WorkedDays({ days }) {
   if (days.length === 0) return null
   return (
     <section className="panel worked-days">
-      <header className="panel-heading"><h2>Horas trabalhadas</h2><p>{game.id === 'ets2' ? 'Passou de 8 horas líquidas no dia, conta hora extra.' : `Passou de 8 horas no dia, conta ${game.overtimeLabel}.`}</p></header>
+      <header className="panel-heading"><h2>Horas trabalhadas</h2><p>{game.id === 'ets2' ? 'Passou de 8 horas líquidas no dia, conta hora extra.' : `Passou de 8 horas no dia, conta ${game.courier ? 'hora extra' : game.overtimeLabel}.`}</p></header>
       <dl className="lines">
         {days.map(({ week, day, elapsed, pause, worked, extra }) => (
           <div key={`${week}-${day}`}>

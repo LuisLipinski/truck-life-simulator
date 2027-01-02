@@ -5,6 +5,7 @@ import { useGame } from '../components/GameContext.jsx'
 import { useTutorial } from '../components/GuidedTutorial.jsx'
 import { useToast } from '../components/ToastProvider.jsx'
 import { useAuth } from '../components/auth/AuthProvider.jsx'
+import { useCareerSync } from '../components/auth/CareerServerProvider.jsx'
 import AppLink from '../components/ui/AppLink.jsx'
 import ChoiceField from '../components/ui/ChoiceField.jsx'
 import { CheckField, Field, Stat } from '../components/ui/Field.jsx'
@@ -23,6 +24,7 @@ const sumValues = (record) => Object.values(record).reduce((sum, value) => sum +
 export default function NewCareerPage() {
   const game = useGame()
   const auth = useAuth()
+  const { ready: accountReady } = useCareerSync()
   const isEts2 = game.id === 'ets2'
   const toast = useToast()
   const confirm = useConfirm()
@@ -60,7 +62,7 @@ export default function NewCareerPage() {
   const cityMarketReady = Boolean(selectedGame.cityMarketKnown && selectedGame.city === city.trim())
   const totalCosts = useMemo(() => sumValues(costs), [costs])
   const remaining = Number(arrivalBalance || 0) - totalCosts
-  const connecting = auth.waitingForAccount && auth.status === 'loading'
+  const connecting = (auth.waitingForAccount && auth.status === 'loading') || !accountReady
   const money = (value) => formatMoney(value, selectedGame)
 
   function updateArrivalBalance(value) {
