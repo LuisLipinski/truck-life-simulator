@@ -10,6 +10,7 @@ import {
 } from './atsCurrencies.js'
 import { ETS2_COUNTRY_OPTIONS, getEts2CountryProfile } from './ets2Countries.js'
 import { getCityMarketProfile } from './cityMarkets.js'
+import { courierGame, isCourierCareer } from './courier.js'
 import {
   convertEts2Currency,
   ETS2_CURRENCY_OPTIONS,
@@ -278,7 +279,7 @@ export function getGame(
 }
 
 export function getGameForCareer(career, gameId = career?.gameId || 'ats') {
-  return getGame(
+  const game = getGame(
     gameId,
     gameId === 'ets2' ? career?.countryCode : career?.stateCode,
     career?.currency,
@@ -289,6 +290,7 @@ export function getGameForCareer(career, gameId = career?.gameId || 'ats') {
     career?.citySalaryFactor,
     career?.cityMarketLabel,
   )
+  return isCourierCareer(career) ? courierGame(game) : game
 }
 
 export function gameIdFromPath(path = '') {

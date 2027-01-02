@@ -8,6 +8,7 @@ import PremiumGate from '../components/premium/PremiumGate.jsx'
 import AppLink from '../components/ui/AppLink.jsx'
 import Icon from '../components/ui/Icon.jsx'
 import LoadState from '../components/ui/LoadState.jsx'
+import { isCourierCareer } from '../config/courier.js'
 import { formatMoney, getGameForCareer } from '../config/games.js'
 import { downloadCSVTemplate, downloadExcelTemplate, exportCareersCSV, importCareerFile } from '../lib/csv.js'
 import { loadPhase1State } from '../lib/phase1.js'
@@ -64,7 +65,7 @@ function CareerCard({ career, game, selecting, selected, onToggle, onOpen, onRem
       <p className="career-card-place">{career.company || 'Sem empresa'} em {career.city || 'cidade não informada'}</p>
       <dl className="facts">
         <div><dt>Saldo</dt><dd>{formatMoney(progress.balance, careerGame)}</dd></div>
-        <div><dt>Nível</dt><dd>{progress.level}</dd></div>
+        {careerGame.courier ? <div><dt>Fase 0</dt><dd>Entregador</dd></div> : <div><dt>Nível</dt><dd>{progress.level}</dd></div>}
         <div><dt>Sede</dt><dd>{location}</dd></div>
         <div><dt>Salva em</dt><dd>{career.serverBacked ? 'Sua conta' : 'Este navegador'}</dd></div>
       </dl>
@@ -133,6 +134,7 @@ export default function CareersPage() {
   async function exportEntry(career) {
     const state = loadPhase1State(career.id, game.id)
     if (!career.serverBacked) return { career, state }
+    if (isCourierCareer(career)) throw new Error(`${career.driverName} ainda está na Fase 0, que só existe na conta. Tire essa carreira da seleção.`)
     if (career.serverTripsStatus !== 'ready') throw new Error(`As viagens de ${career.driverName} ainda não carregaram. Tente de novo em instantes.`)
     const gameplay = await fetchServerGameplay(getGameForCareer(career, game.id), career)
     if (!gameplay.complete) throw new Error(`Parte dos dados de ${career.driverName} não chegou do servidor. Tente de novo em instantes.`)

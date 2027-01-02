@@ -1,4 +1,5 @@
 import { Fragment } from 'react'
+import { formatRating } from '../../config/courier.js'
 import { formatDistance, formatMoney } from '../../config/games.js'
 import { formatDuration } from '../../lib/tripWeek.js'
 import { useGame } from '../GameContext.jsx'
@@ -8,7 +9,7 @@ const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1)
 // Linhas do holerite. Valores zerados só aparecem quando ajudam a entender a conta.
 export function PayslipLines({ payslip, money }) {
   const game = useGame()
-  const { gross, promotionSalary, overtime, taxes, benefits, net, perDiem, incidents, deposit } = payslip
+  const { gross, promotionSalary, overtime, customerBonus, taxes, benefits, net, perDiem, incidents, deposit } = payslip
   const rows = [
     {
       label: 'Salário bruto',
@@ -16,6 +17,7 @@ export function PayslipLines({ payslip, money }) {
       detail: [
         promotionSalary > 0 && `Inclui ${money(promotionSalary)} de salário do Nível 1, até a promoção`,
         overtime?.minutes > 0 && `Inclui ${formatDuration(overtime.minutes)} de ${game.overtimeLabel} a ${money(overtime.rate)}/h: ${money(overtime.amount)}`,
+        customerBonus && `Inclui ${money(customerBonus.amount)} de bônus pela nota média ${formatRating(customerBonus.rating)}`,
       ].filter(Boolean),
     },
     ...taxes.map((tax) => ({ label: tax.label, value: -tax.amount })),

@@ -48,12 +48,30 @@ function SourceLinks({ label, sources }) {
   )
 }
 
-function Rule({ title, hint, open, children }) {
+export function Rule({ title, hint, open, children }) {
   return (
     <details className="panel disclosure" open={open}>
       <summary>{title}{hint && <small>{hint}</small>}</summary>
       <div className="disclosure-body">{children}</div>
     </details>
+  )
+}
+
+export function TaxesRule() {
+  const game = useGame()
+  return (
+    <Rule title="Impostos e custo de vida" hint={`${game.countryName || game.stateName}, ${game.cityMarketLabel?.toLowerCase() || 'referência da sede'}`}>
+      <ul>
+        <li>Impostos e contribuições vêm de {game.countryName || `${game.stateName} (${game.stateCode})`}. O destino das viagens não muda isso.</li>
+        <li>{game.city ? `Em ${game.city}, aluguel` : 'Aluguel'} e contas ficam {describeMarketFactor(game.cityCostFactor, game.id)}, e os salários, {describeMarketFactor(game.citySalaryFactor, game.id)}.</li>
+        {game.currency !== game.baseCurrency && <li>As contas são feitas em {game.baseCurrency} e convertidas para {game.currency} pela cotação de {game.exchangeRateAsOf}.</li>}
+        <li>São estimativas para a simulação, não uma folha de pagamento oficial.</li>
+      </ul>
+      {game.taxAssumptions && <p>{game.taxAssumptions}</p>}
+      <SourceLinks label="Fontes de impostos e salários" sources={game.financeSources} />
+      <SourceLinks label="Fontes das cidades" sources={game.cityMarketSources} />
+      {game.currency !== game.baseCurrency && <SourceLinks label="Fontes do câmbio" sources={game.exchangeRateSources} />}
+    </Rule>
   )
 }
 
@@ -108,20 +126,7 @@ export default function RulesTab({ level = 1 }) {
         </ul>
       </Rule>
 
-      {(game.countryCode || game.stateCode) && (
-        <Rule title="Impostos e custo de vida" hint={`${game.countryName || game.stateName}, ${game.cityMarketLabel?.toLowerCase() || 'referência da sede'}`}>
-          <ul>
-            <li>Impostos e contribuições vêm de {game.countryName || `${game.stateName} (${game.stateCode})`}. O destino das viagens não muda isso.</li>
-            <li>{game.city ? `Em ${game.city}, aluguel` : 'Aluguel'} e contas ficam {describeMarketFactor(game.cityCostFactor, game.id)}, e os salários, {describeMarketFactor(game.citySalaryFactor, game.id)}.</li>
-            {game.currency !== game.baseCurrency && <li>As contas são feitas em {game.baseCurrency} e convertidas para {game.currency} pela cotação de {game.exchangeRateAsOf}.</li>}
-            <li>São estimativas para a simulação, não uma folha de pagamento oficial.</li>
-          </ul>
-          {game.taxAssumptions && <p>{game.taxAssumptions}</p>}
-          <SourceLinks label="Fontes de impostos e salários" sources={game.financeSources} />
-          <SourceLinks label="Fontes das cidades" sources={game.cityMarketSources} />
-          {game.currency !== game.baseCurrency && <SourceLinks label="Fontes do câmbio" sources={game.exchangeRateSources} />}
-        </Rule>
-      )}
+      {(game.countryCode || game.stateCode) && <TaxesRule />}
 
       {game.id === 'ets2' && (
         <Rule title="Pausas e horas extras" hint="a regra europeia, igual em todas as cidades">

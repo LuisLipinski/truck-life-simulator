@@ -59,11 +59,13 @@ function toPayslip(source, game) {
   const perDiem = line('PER_DIEM')
   // O salário só vem com a fração do período quando houve promoção no meio dele.
   const salary = line('BASE_SALARY')
+  const bonus = line('CUSTOMER_BONUS')
   return {
     gross: Number(source.grossAmount || 0),
     promotionSalary: salary?.quantity == null ? 0 : Number(salary.amount || 0),
     // Quem recebe por distância também tem dias longos, mas só o Nível 1 recebe hora extra por eles.
     overtime: overtime ? { minutes: Number(source.overrunMinutes ?? Number(overtime.quantity || 0) * 60), rate: overtime.rate, amount: Number(overtime.amount || 0) } : null,
+    customerBonus: bonus ? { amount: Number(bonus.amount || 0), rating: Number(bonus.quantity || 0) } : null,
     taxes: taxes.length > 0 ? taxes : [{ label: 'Impostos', amount: Number(source.taxAmount || 0) }],
     benefits: Number(source.benefitsAmount || 0),
     net: Number(source.netSalaryAmount || 0),
@@ -227,10 +229,10 @@ export default function ServerPayslipTab({ career, state, phase1Ended = false })
     const confirmed = await confirm({
       title: monthly ? `Gerar o holerite do ${periodName}?` : `Fechar a ${periodName}?`,
       message: [
-        Number(data.preview?.totalDistance || 0) === 0 && `Você não registrou viagens ${monthly ? 'neste mês' : 'nesta semana'}.`,
+        Number(data.preview?.totalDistance || 0) === 0 && `Você não registrou ${game.courier ? 'entregas' : 'viagens'} ${monthly ? 'neste mês' : 'nesta semana'}.`,
         data.preview?.ready && `O depósito é de ${money(data.preview.depositAmount)}.`,
         due > 0 && `Em seguida saem ${money(due)} de parcelas que vencem agora.`,
-        monthly ? `Entram as semanas ${closedWeeks.join(', ')}.` : 'As viagens da semana não poderão mais ser excluídas, e a próxima começa.',
+        monthly ? `Entram as semanas ${closedWeeks.join(', ')}.` : `As ${game.courier ? 'entregas' : 'viagens'} da semana não poderão mais ser excluídas, e a próxima começa.`,
       ].filter(Boolean).join(' '),
       confirmLabel: 'Gerar holerite',
       tone: 'success',
@@ -318,10 +320,10 @@ export default function ServerPayslipTab({ career, state, phase1Ended = false })
       ) : (
         <div className="split-layout">
           <section className="panel payslip-preview-card" data-tour="payslip-preview">
-            <header className="panel-heading"><h2>{phase1Ended ? 'Último holerite' : 'Holerite'}: {periodName}</h2><p>{distance > 0 ? `${formatDistance(distance, game)} no período.` : `Nenhuma viagem ${monthly ? 'nas semanas encerradas' : 'nesta semana'} até agora.`}</p></header>
+            <header className="panel-heading"><h2>{phase1Ended ? 'Último holerite' : 'Holerite'}: {periodName}</h2><p>{distance > 0 ? `${formatDistance(distance, game)} no período.` : `Nenhuma ${game.courier ? 'entrega' : 'viagem'} ${monthly ? 'nas semanas encerradas' : 'nesta semana'} até agora.`}</p></header>
             {preview?.ready
               ? <PayslipLines payslip={toPayslip(preview, game)} money={money} />
-              : <p className="empty-inline">{monthly ? 'Encerre a primeira semana para ver a prévia.' : 'Registre uma viagem para ver a prévia.'}</p>}
+              : <p className="empty-inline">{monthly ? 'Encerre a primeira semana para ver a prévia.' : `Registre uma ${game.courier ? 'entrega' : 'viagem'} para ver a prévia.`}</p>}
             {due > 0 && <p className="note"><strong>Parcelas de {money(due)} vencem agora.</strong> Elas saem do saldo logo depois do depósito.</p>}
             <button className="button primary" type="button" disabled={!ready || Boolean(busy) || uncertain || settingsDirty || reserveDirty} onClick={generatePayslip}>{busy === 'generate' ? 'Gerando holerite…' : monthly ? 'Gerar holerite mensal e depositar' : 'Gerar holerite e depositar'}</button>
             {(settingsDirty || reserveDirty) && <p className="form-hint">Salve {settingsDirty ? 'os valores' : 'o aporte da reserva'} para liberar o holerite.</p>}
@@ -357,7 +359,7 @@ export default function ServerPayslipTab({ career, state, phase1Ended = false })
       <ClosedPayslips items={payslips.map((payslip) => ({
         id: payslip.id,
         title: periodTitle(payslip, game),
-        detail: [`nível ${payslip.level}`, formatDistance(payslip.totalDistance, game), generatedAt(payslip.generatedAt)].filter(Boolean).join(', '),
+        detail: [Number(payslip.contextSnapshot?.careerPhase ?? 1) === 0 ? 'entregador' : `nível ${payslip.level}`, formatDistance(payslip.totalDistance, game), generatedAt(payslip.generatedAt)].filter(Boolean).join(', '),
         money: (value) => formatCurrency(value, payslip.displayCurrency),
         payslip: toPayslip(payslip, game),
         note: Number(payslip.reserveContributionAmount || 0) > 0 && `${formatCurrency(payslip.reserveContributionAmount, payslip.displayCurrency)} foram para a reserva e ${formatCurrency(payslip.balanceCreditAmount, payslip.displayCurrency)} para o saldo.`,

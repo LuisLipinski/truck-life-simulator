@@ -84,7 +84,9 @@ export function careerEventDescription(event) {
   }
   if (event?.type === CAREER_EVENT_TYPES.EMPLOYER_CHANGED) {
     const settlement = Number(changes.settlement?.amount || 0) > 0 ? `, com ${formatCurrency(changes.settlement.amount, changes.settlement.currency)} de rescisão` : ''
-    return `“${changes.company?.previous || '—'}” → “${changes.company?.next || '—'}”${settlement}`
+    const repayment = Number(changes.settlement?.cdlRepayment || 0) > 0 ? `; curso de CDL devolvido: ${formatCurrency(changes.settlement.cdlRepayment, changes.settlement.currency)}` : ''
+    const cdl = changes.cdl ? `CDL ${changes.cdl.funding === 'CARRIER' ? 'paga pela transportadora' : `paga por você, ${formatCurrency(changes.cdl.schoolPrice, changes.cdl.currency)}`}: ` : ''
+    return `${cdl}“${changes.company?.previous || '—'}” → “${changes.company?.next || '—'}”${settlement}${repayment}`
   }
   if (event?.type === CAREER_EVENT_TYPES.BASE_CHANGED) {
     return `“${changes.base?.previous?.city || '—'}” → “${changes.base?.next?.city || '—'}”`

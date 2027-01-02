@@ -69,6 +69,7 @@ function TransitionForm({ career, transition, onCompleted }) {
       <dl className="lines">
         <SettlementItems items={transition.settlementItems} currency={transition.displayCurrency} countryCode={transition.terminationCountryCode} />
         <div className="total"><dt>Rescisão da {transition.previousCompanyName}<small>{locationName(game, transition.terminationCountryCode, transition.terminationStateCode)}, semana {transition.terminationOperationalWeek}</small></dt><dd>{formatCurrency(transition.statutorySettlementAmount, transition.displayCurrency)}</dd></div>
+        {Number(career.cdlSponsorshipDebt || 0) > 0 && <div><dt>Devolução do curso de CDL<small>A empresa pagou o curso, e você saiu antes do Nível 2</small></dt><dd className="negative">{formatCurrency(-Number(career.cdlSponsorshipDebt), transition.displayCurrency)}</dd></div>}
       </dl>
       <p className="form-hint">{transition.policySummary} A conta usa os salários já pagos: se ainda falta o último, <AppLink to={`${game.routes.phase1}?career=${encodeURIComponent(career.id)}&tab=payslip`}>gere o holerite</AppLink> antes de continuar.{transition.policySource && <> <a href={transition.policySource} target="_blank" rel="noreferrer">Ver a regra</a></>}</p>
 

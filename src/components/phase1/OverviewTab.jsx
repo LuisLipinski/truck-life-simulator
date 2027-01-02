@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { averageRating, CDL_SPONSORSHIP, isDelivery } from '../../config/courier.js'
 import { formatDistance, formatMoney } from '../../config/games.js'
 import { exportCareerCSV, exportCareerExcel } from '../../lib/csv.js'
 import { currentWeekMiles, currentWeekTrips, getPromotionStatus, monthlyExpenseTotal, payrollWeeks, pendingIncidentTotal } from '../../lib/phase1.js'
@@ -9,8 +10,32 @@ import PremiumGate from '../premium/PremiumGate.jsx'
 import AppLink from '../ui/AppLink.jsx'
 import Icon from '../ui/Icon.jsx'
 
+function courierNextStep({ state, game }) {
+  const trips = currentWeekTrips(state).length
+  const deliveries = (state.trips || []).filter(isDelivery)
+  const canPay = Number(state.balance || 0) >= game.cdlPrice
+  const sponsored = deliveries.length >= CDL_SPONSORSHIP.deliveries && averageRating(deliveries) >= CDL_SPONSORSHIP.rating
+  if (trips === 0 && (canPay || sponsored)) {
+    return {
+      title: 'Você já pode tirar a CDL',
+      text: canPay ? `Seu saldo cobre o curso de ${formatMoney(game.cdlPrice, game)}. Depois dele, você vira caminhoneiro.` : 'Com as suas entregas e a sua nota, uma transportadora paga o curso.',
+      action: 'Ver a CDL', tab: 'qualifications', highlight: true,
+      secondary: { action: 'Registrar entrega', tab: 'progress' },
+    }
+  }
+  if (trips === 0) return { title: `A semana ${state.currentWeek} ainda não tem entregas`, text: 'Dirija no ATS e registre a entrega aqui.', action: 'Registrar entrega', tab: 'progress' }
+  return {
+    title: `${trips} ${trips === 1 ? 'entrega' : 'entregas'} na semana ${state.currentWeek}`,
+    text: `${formatDistance(currentWeekMiles(state), game)} rodados. Terminou a semana? Feche o holerite para receber.`,
+    action: 'Registrar outra entrega',
+    tab: 'progress',
+    secondary: { action: 'Fechar holerite', tab: 'payslip' },
+  }
+}
+
 // A primeira situação que vale é o próximo passo da pessoa.
 function nextStep({ career, state, game, phase1Ended }) {
+  if (game.courier) return courierNextStep({ state, game })
   const monthly = game.payrollPeriod === 'monthly'
   const trips = currentWeekTrips(state).length
   const promotion = getPromotionStatus(state, game)
@@ -113,7 +138,7 @@ export default function OverviewTab({ career, state, phase1Ended, onOpenTab, onE
         </button>
         <button className="panel shortcut" type="button" onClick={() => onOpenTab('payslip')}>
           <span>{monthly ? `Mês ${state.currentPayrollMonth}` : `Holerite da semana ${state.currentWeek}`}</span>
-          <strong>{monthly ? `${closedWeeks} de ${game.minWeeksPerPayroll} semanas` : currentWeekTrips(state).length > 0 ? 'Pronto para conferir' : 'Sem viagens ainda'}</strong>
+          <strong>{monthly ? `${closedWeeks} de ${game.minWeeksPerPayroll} semanas` : currentWeekTrips(state).length > 0 ? 'Pronto para conferir' : game.courier ? 'Sem entregas ainda' : 'Sem viagens ainda'}</strong>
           <small>Ver holerite</small>
         </button>
         <button className="panel shortcut" type="button" onClick={() => onOpenTab('incidents')}>
@@ -125,7 +150,8 @@ export default function OverviewTab({ career, state, phase1Ended, onOpenTab, onE
         <header className="panel-heading"><h2>Perfil</h2></header>
         <dl>
           <ProfileRow label="Motorista" editLabel="Editar nome do motorista" onEdit={() => onEdit('driver')}>{career.driverName}</ProfileRow>
-          <ProfileRow label="Empresa" editLabel="Editar empresa" onEdit={phase1Ended ? null : () => onEdit('employer')}>{career.company || 'Não informada'}</ProfileRow>
+          <ProfileRow label="Empresa" editLabel="Editar empresa" onEdit={phase1Ended ? null : () => onEdit('employer')}>{career.company || 'Não informada'}{Number(career.cdlSponsorshipDebt || 0) > 0 && !phase1Ended && <small>Pagou sua CDL. Se sair antes do Nível 2, você devolve {formatMoney(career.cdlSponsorshipDebt, game)}</small>}</ProfileRow>
+          {game.courier && <ProfileRow label="Carro" editLabel="Editar carro" onEdit={() => onEdit('vehicle')}>{career.defaultTruckMake ? `${career.defaultTruckMake} ${career.defaultTruckModel}` : 'O que vier no trabalho'}<small>{career.defaultTruckMake ? 'Fixo, cedido pela empresa' : 'Da empresa'}</small></ProfileRow>}
           <ProfileRow label="Base" editLabel="Editar base" onEdit={() => onEdit('base')}>{career.city || 'Não informada'}<small>{game.cityMarketLabel}</small></ProfileRow>
           <ProfileRow label={game.id === 'ets2' ? 'País-sede' : 'Estado-sede'}>{game.id === 'ets2' ? `${game.countryFlag} ${game.countryName}` : `${game.stateName} (${game.stateCode})`}<small>Define impostos e salário de referência</small></ProfileRow>
           <ProfileRow label="Moeda">{game.currency}{game.currency !== game.baseCurrency && <small>Regras calculadas em {game.baseCurrency}</small>}</ProfileRow>
@@ -133,7 +159,7 @@ export default function OverviewTab({ career, state, phase1Ended, onOpenTab, onE
         </dl>
       </section>
 
-      <BackupPanel career={career} state={state} />
+      {!game.courier && <BackupPanel career={career} state={state} />}
     </>
   )
 }
