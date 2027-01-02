@@ -46,6 +46,7 @@
 .shortcut > strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
 .shortcut > small { color: var(--signal-text); }
 .profile-row { display: grid; grid-template-columns: 130px minmax(0, 1fr) 40px; align-items: center; gap: 12px; min-height: 52px; padding: 6px 0; border-top: 1px solid var(--lane); }
+.profile-row:has(> .button) { grid-template-columns: 130px minmax(0, 1fr) auto; }
 .profile-row:first-child { border-top: 0; }
 .profile-row dt { color: var(--haze); }
 .profile-row dd { font-weight: 600; }
@@ -150,6 +151,7 @@
   .shortcut { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 12px 16px; }
   .shortcut > small { display: none; }
   .profile-row { grid-template-columns: 92px minmax(0, 1fr) 40px; }
+  .profile-row:has(> .button) { grid-template-columns: 92px minmax(0, 1fr) auto; }
   .trip-stop { grid-template-columns: minmax(0, 1fr) 134px; }
   .trip-stop > :first-child { grid-column: 1 / -1; }
   .trip-form .form-actions .button, .next-step .button { flex: 1 1 auto; }

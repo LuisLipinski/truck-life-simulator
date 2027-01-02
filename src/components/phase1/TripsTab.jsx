@@ -1,4 +1,4 @@
-import { averageRating, COURIER_BONUS, courierCargoLabel, earnsCourierBonus, formatRating, isDelivery } from '../../config/courier.js'
+import { averageRating, COURIER_BONUS, courierCargoLabel, earnsCourierBonus, formatRating, isDelivery, isOwnDelivery, ownDeliveryEarnings } from '../../config/courier.js'
 import { formatDistance, formatMoney, formatNumber } from '../../config/games.js'
 import {
   currentWeekMiles,
@@ -30,25 +30,29 @@ function formatDateTime(value) {
   return date.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 }
 
-function CourierWeekSummary({ state }) {
+function CourierWeekSummary({ state, selfEmployed }) {
   const game = useGame()
-  const deliveries = currentWeekTrips(state)
+  const all = currentWeekTrips(state)
+  const own = all.filter(isOwnDelivery)
+  const ownMiles = own.reduce((total, trip) => total + tripDistance(trip), 0)
+  const deliveries = all.filter((trip) => !isOwnDelivery(trip))
   const bonus = earnsCourierBonus(deliveries)
   const overrun = routeOverrunSummary(deliveries, undefined, game.routeOverrunRate, game)
   return (
     <section className="panel week-summary">
       <header className="panel-heading"><h2>Semana {state.currentWeek}</h2></header>
       <dl className="lines">
-        <div><dt>Entregas</dt><dd>{deliveries.length}</dd></div>
+        <div><dt>Entregas</dt><dd>{all.length}</dd></div>
         <div><dt>Distância da semana</dt><dd>{formatDistance(currentWeekMiles(state), game)}</dd></div>
-        <div><dt>Nota média</dt><dd>{deliveries.length > 0 ? formatRating(averageRating(deliveries)) : '—'}</dd></div>
-        <div><dt>Salário semanal</dt><dd>{formatMoney(game.level1Gross, game)}</dd></div>
+        <div><dt>Nota média</dt><dd>{all.length > 0 ? formatRating(averageRating(all)) : '—'}</dd></div>
+        {!selfEmployed && <div><dt>Salário semanal</dt><dd>{formatMoney(game.level1Gross, game)}</dd></div>}
         {overrun.pay > 0 && <div><dt>{game.overtimeLabel}<small>{formatDuration(overrun.overrunMinutes)} acima de 8 horas no dia</small></dt><dd>{formatMoney(overrun.pay, game)}</dd></div>}
         {bonus && <div><dt>Bônus por avaliação</dt><dd>{formatMoney(game.level1Gross * COURIER_BONUS.share, game)}</dd></div>}
+        {(selfEmployed || own.length > 0) && <div><dt>Por conta própria<small>{formatDistance(ownMiles, game)}, já sem o custo do carro</small></dt><dd>{formatMoney(ownDeliveryEarnings(ownMiles, game).profit, game)}</dd></div>}
       </dl>
-      <p className="form-hint">{bonus
+      <p className="form-hint">{bonus || selfEmployed
         ? 'Estimativa antes dos impostos.'
-        : `Com ${COURIER_BONUS.deliveries} entregas ou mais e média a partir de ${formatRating(COURIER_BONUS.rating)}, você ganha ${COURIER_BONUS.share * 100}% a mais na semana.`}</p>
+        : `Com ${COURIER_BONUS.deliveries} entregas ou mais${own.length > 0 ? ' para a empresa' : ''} e média a partir de ${formatRating(COURIER_BONUS.rating)}, você ganha ${COURIER_BONUS.share * 100}% a mais na semana.`}</p>
     </section>
   )
 }
@@ -102,7 +106,7 @@ export default function TripsTab({ career, state, phase1Ended, onAddTrip, onSave
     { key: 'distance', label: 'Distância', className: 'number', render: (trip) => formatDistance(tripDistance(trip), game) },
     {
       key: 'type', label: game.courier ? 'Entrega' : 'Tipo', render: (trip) => {
-        if (isDelivery(trip)) return <>{courierCargoLabel(trip.courierCargo)}<small>{starsLabel(trip.customerRating)}</small></>
+        if (isDelivery(trip)) return <>{courierCargoLabel(trip.courierCargo)}<small>{starsLabel(trip.customerRating)}</small>{trip.ownAccount && <small>Por conta própria</small>}</>
         const empty = trip.type === 'Deadhead'
         const category = game.payLabels[trip.payCategory]
         return <>{empty ? game.tripTypes.deadhead : game.tripTypes.loaded}{!empty && trip.payCategory && trip.payCategory !== 'normal' && category && <small>{category}</small>}{game.id === 'ets2' && <small>Pausa de {tripBreakMinutes(trip, game)} min</small>}</>
@@ -128,7 +132,7 @@ export default function TripsTab({ career, state, phase1Ended, onAddTrip, onSave
         ) : (
           <TripForm key={career.serverBacked ? `server-trip-form:${JSON.stringify(state.tripDraft || {})}` : 'local-trip-form'} career={career} state={state} onAdd={onAddTrip} onSaveDraft={onSaveTripDraft} onSaveDefaultTruck={onSaveDefaultTruck} />
         )}
-        {game.courier ? <CourierWeekSummary state={state} /> : <WeekSummary state={state} />}
+        {game.courier ? <CourierWeekSummary state={state} selfEmployed={career.selfEmployed} /> : <WeekSummary state={state} />}
       </div>
 
       <section className="panel">

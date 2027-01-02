@@ -16,7 +16,7 @@ import {
   serverTripToPhase1Trip,
 } from '../lib/careerServerState.js'
 import { belongsToCurrentEmployment } from '../lib/employmentExit.js'
-import { isTripWeekLocked, loadPhase1State, savePhase1State, totalMiles, tripDistance } from '../lib/phase1.js'
+import { currentWeekTrips, isTripWeekLocked, loadPhase1State, savePhase1State, totalMiles, tripDistance } from '../lib/phase1.js'
 import { fetchServerGameplay } from '../lib/serverGameplay.js'
 import { CAREER_UPDATED_EVENT, getCareer, setActiveCareer, updateCareer } from '../lib/storage.js'
 import { tripApi } from '../lib/tripApi.js'
@@ -240,7 +240,8 @@ export default function Phase1Page({ careerId, onBack }) {
   async function refreshServerTrips() {
     const trips = await tripApi.list(game.id, career.serverCareerId)
     setServerCareerTrips(game.id, career.id, trips)
-    const refreshed = loadPhase1State(career.id, game.id)
+    // Só as viagens mudaram: contas, histórico e carro já carregados continuam na tela.
+    const refreshed = { ...state, trips: loadPhase1State(career.id, game.id).trips }
     setState(refreshed)
     return refreshed
   }
@@ -427,6 +428,8 @@ export default function Phase1Page({ careerId, onBack }) {
           <CareerManagementPanel
             career={career}
             closedWeeks={state.closedWeeks}
+            ownCar={state.ownCar}
+            weekOpen={currentWeekTrips(state).length > 0}
             onUpdateProfile={updateProfile}
             onChangeEmployer={changeEmployer}
             onChangeBase={changeBase}

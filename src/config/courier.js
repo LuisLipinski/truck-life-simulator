@@ -6,6 +6,12 @@ export const COURIER_BONUS = { share: 0.05, rating: 4.5, deliveries: 3 }
 export const CDL_SCHOOL_PRICE_USD = 5000
 export const CDL_SPONSORSHIP = { deliveries: 10, rating: 4 }
 
+// Entrega por conta própria: o cliente paga por milha, e o custo do carro é o valor da Receita dos EUA para 2027.
+export const OWN_RATE_PER_MILE_USD = 1.4
+export const CAR_COST_PER_MILE_USD = 0.765
+// O horário da empresa: segunda a sexta, das 7h às 15h30.
+const COMPANY_HOURS = { days: 5, opens: 7 * 60, closes: 15 * 60 + 30 }
+
 export const COURIER_CARGOS = [
   { value: 'PACKAGE', label: 'Encomenda' },
   { value: 'DOCUMENTS', label: 'Documentos' },
@@ -20,6 +26,8 @@ export const COMPANY_CAR_OPTIONS = [
 
 const COURIER_SOURCES = [
   ['BLS — motoristas de veículo leve', 'https://www.bls.gov/ooh/transportation-and-material-moving/delivery-truck-drivers-and-driver-sales-workers.htm'],
+  ['IRS — custo do carro por milha', 'https://www.irs.gov/tax-professionals/standard-mileage-rates'],
+  ['IRS — imposto de autônomo', 'https://www.irs.gov/businesses/small-businesses-self-employed/self-employment-tax-social-security-and-medicare-taxes'],
   ['BLS — motoristas de caminhão pesado', 'https://www.bls.gov/ooh/transportation-and-material-moving/heavy-and-tractor-trailer-truck-drivers.htm'],
 ]
 
@@ -36,6 +44,34 @@ export function isCourierCareer(career) {
 
 export function isDelivery(trip) {
   return Number(trip?.careerPhase ?? 1) === 0
+}
+
+export function isOwnDelivery(trip) {
+  return isDelivery(trip) && Boolean(trip?.ownAccount)
+}
+
+// Três casas: o custo do carro é 76,5 centavos por milha, e arredondar mudaria a conta.
+export function perMile(value, game) {
+  return Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: game.currency, minimumFractionDigits: 2, maximumFractionDigits: 3 })
+}
+
+// O que sobra de cada entrega própria antes dos impostos, que dependem do salário da semana.
+export function ownDeliveryEarnings(miles, game) {
+  const rate = Number(game.exchangeRate || 1)
+  const income = cents(miles * OWN_RATE_PER_MILE_USD * rate)
+  const cost = cents(miles * CAR_COST_PER_MILE_USD * rate)
+  return { income, cost, profit: cents(income - cost) }
+}
+
+// A entrega pode terminar na semana seguinte, então os dias dela também contam.
+export function duringCompanyHours(schedule) {
+  const day = 24 * 60
+  const departure = new Date(schedule.departureAt)
+  const start = ((departure.getDay() + 6) % 7) * day + departure.getHours() * 60 + departure.getMinutes()
+  const end = start + (new Date(schedule.arrivalAt) - departure) / 60000
+  return Array.from({ length: 14 }, (_, index) => index)
+    .filter((index) => index % 7 < COMPANY_HOURS.days)
+    .some((index) => index * day + COMPANY_HOURS.opens < end && index * day + COMPANY_HOURS.closes > start)
 }
 
 export function averageRating(trips) {

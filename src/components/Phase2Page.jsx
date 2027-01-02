@@ -6,6 +6,7 @@ import { phase2Api } from '../lib/phase2Api.js'
 import { CAREER_UPDATED_EVENT } from '../lib/storage.js'
 import { WEEKDAY_OPTIONS, weekdayLabel } from '../lib/tripWeek.js'
 import { vehicleApi } from '../lib/vehicleApi.js'
+import { activeVehicle } from '../lib/vehicles.js'
 import { useGame } from './GameContext.jsx'
 import MissingCareer from './MissingCareer.jsx'
 import SettlementItems from './SettlementItems.jsx'
@@ -132,8 +133,7 @@ export default function Phase2Page({ career, onBack }) {
       phase2Api.transition(game.id, career.serverCareerId, options),
     ]).then(([vehicles, transition]) => {
       if (controller.signal.aborted) return
-      const items = Array.isArray(vehicles) ? vehicles : []
-      setData({ vehicle: items.find((item) => item.status === 'ACTIVE') || items[0] || null, transition })
+      setData({ vehicle: activeVehicle(vehicles), transition })
     }).catch((nextError) => {
       if (!controller.signal.aborted) setError(nextError)
     }).finally(() => {

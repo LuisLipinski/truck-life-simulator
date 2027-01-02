@@ -4,6 +4,7 @@ import { COMPANY_CAR_OPTIONS } from '../../config/courier.js'
 import { formatMoney, getGame } from '../../config/games.js'
 import { ApiProblemError } from '../../lib/authApi.js'
 import { careerApi } from '../../lib/careerApi.js'
+import { courierEmploymentApi } from '../../lib/courierEmploymentApi.js'
 import { quoteEmploymentExit } from '../../lib/employmentExit.js'
 import { formatCurrency } from '../../lib/money.js'
 import { payrollApi } from '../../lib/payrollApi.js'
@@ -36,7 +37,7 @@ function ExitSettlement({ quote, countryCode, cdlDebt }) {
   )
 }
 
-export default function CareerManagementPanel({ career, closedWeeks, onUpdateProfile, onChangeEmployer, onChangeBase, onSaved, initialMode = 'driver', lockedMode = false }) {
+export default function CareerManagementPanel({ career, closedWeeks, ownCar = null, weekOpen = false, onUpdateProfile, onChangeEmployer, onChangeBase, onSaved, initialMode = 'driver', lockedMode = false }) {
   const game = useGame()
   const confirm = useConfirm()
   const toast = useToast()
@@ -69,7 +70,7 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
   }, [career, game.id])
 
   useEffect(() => {
-    if (mode !== 'employer' || !serverReady) return undefined
+    if (!['employer', 'resign'].includes(mode) || !serverReady) return undefined
     const controller = new AbortController()
     payrollApi.getEmploymentSettlement(game.id, career.serverCareerId, { signal: controller.signal })
       .then((quote) => { if (!controller.signal.aborted) setServerQuote(quote) })
@@ -228,6 +229,54 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
     }
   }
 
+  // Pedir demissão e voltar a ter empresa só existem na Fase 0, que é sempre de uma carreira da conta.
+  async function changeEmployment({ send, title, message, confirmLabel, success }) {
+    const confirmed = await confirm({ title, message, confirmLabel, tone: 'warning' })
+    if (!confirmed || !requireServerReady()) return
+    setSaving(true)
+    try {
+      const result = await send({
+        effectiveDay: companyEffectiveDay.toUpperCase(),
+        expectedOperationalWeek: Number(career.currentOperationalWeek || 1),
+      })
+      await refreshServerCareer()
+      toast.success(success(result))
+      onSaved?.()
+    } catch (error) {
+      await handleServerError(error)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function submitResignation(event) {
+    event.preventDefault()
+    const settlement = Number(exitQuote?.amount || 0)
+    return changeEmployment({
+      send: (body) => courierEmploymentApi.resign(game.id, career.serverCareerId, body),
+      title: 'Pedir demissão?',
+      message: `Você sai da ${career.company} e fica sem salário. A renda passa a ser só das entregas com o seu ${ownCar?.make} ${ownCar?.model}.${settlement > 0 ? ` A rescisão de ${formatCurrency(settlement, exitQuote.currency)} cai no saldo.` : ''}`,
+      confirmLabel: 'Pedir demissão',
+      success: (result) => `Agora você trabalha por conta própria.${Number(result?.settlement || 0) > 0 ? ` A rescisão de ${formatCurrency(result.settlement, result.currency)} caiu no saldo.` : ''}`,
+    })
+  }
+
+  function submitHiring(event) {
+    event.preventDefault()
+    const nextCompany = company.trim()
+    if (nextCompany.length < 2) {
+      toast.error('Informe o nome da empresa.')
+      return undefined
+    }
+    return changeEmployment({
+      send: (body) => courierEmploymentApi.hire(game.id, career.serverCareerId, { ...body, companyName: nextCompany }),
+      title: `Entrar na ${nextCompany}?`,
+      message: `Você volta a receber ${formatMoney(game.level1Gross, game)} brutos por semana. De segunda a sexta, das 7h às 15h30, o seu tempo passa a ser da empresa.`,
+      confirmLabel: 'Entrar na empresa',
+      success: () => `Agora você trabalha na ${nextCompany}.`,
+    })
+  }
+
   async function submitVehicle(event) {
     event.preventDefault()
     const fixed = carMode === 'FIXED'
@@ -310,7 +359,7 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
     }
   }
 
-  const titles = { driver: 'Editar nome do motorista', biography: 'Editar biografia', employer: 'Trocar empresa', vehicle: 'Com que carro você trabalha', base: 'Mudar base' }
+  const titles = { driver: 'Editar nome do motorista', biography: 'Editar biografia', employer: 'Trocar empresa', resign: 'Pedir demissão', hire: 'Entrar em uma empresa', vehicle: 'Com que carro você trabalha', base: 'Mudar base' }
   const blocked = saving || (career.serverBacked && !serverReady)
   const modes = [['driver', 'Nome'], ['biography', 'Biografia'], ['employer', 'Empresa'], ['base', 'Base']]
 
@@ -319,6 +368,8 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
       <header className="panel-heading">
         <h2>{titles[mode]}</h2>
         {mode === 'employer' && <p>Hoje você trabalha na {career.company || 'empresa não informada'}. Viagens e holerites antigos continuam com ela.</p>}
+        {mode === 'resign' && <p>Você deixa a {career.company} e vive das entregas com o seu {ownCar?.make} {ownCar?.model}.</p>}
+        {mode === 'hire' && <p>Você volta a ter salário. O seu carro continua seu, para entregas fora do horário da empresa.</p>}
         {mode === 'base' && <p>Hoje sua base é {career.city || 'não informada'}. Saldo, viagens e períodos fechados não mudam.</p>}
         {career.serverBacked && !serverReady && <p role="status">Carregando os dados da sua conta…</p>}
       </header>
@@ -350,6 +401,32 @@ export default function CareerManagementPanel({ career, closedWeeks, onUpdatePro
           </Field>
           {exitQuote && <ExitSettlement quote={exitQuote} countryCode={career.countryCode} cdlDebt={cdlDebt} />}
           <button className="button primary" type="submit" disabled={blocked}>{saving ? 'Salvando…' : 'Trocar empresa'}</button>
+          {game.courier && (ownCar
+            ? <button className="button quiet" type="button" onClick={() => setMode('resign')}>Prefiro trabalhar só por conta própria</button>
+            : <p className="form-hint after-action">Para trabalhar só por conta própria, primeiro compre um carro em Financeiro, na aba Carro e empréstimos.</p>)}
+        </form>
+      )}
+
+      {mode === 'resign' && (
+        <form className="career-change-form" id="career-resign-editor" onSubmit={submitResignation}>
+          <ul className="bullet-list">
+            <li>O salário e o bônus acabam.</li>
+            <li>Todos os horários ficam livres para as suas entregas.</li>
+            <li>Você pode entrar em outra empresa ou tirar a CDL quando quiser.</li>
+          </ul>
+          <Field label="Quando a demissão passa a valer?"><select value={companyEffectiveDay} onChange={(event) => setCompanyEffectiveDay(event.target.value)} required>{WEEKDAYS}</select></Field>
+          {exitQuote && <ExitSettlement quote={exitQuote} countryCode={career.countryCode} cdlDebt={0} />}
+          {weekOpen && <p className="note warning">Gere antes o holerite da semana: ainda há entregas a pagar.</p>}
+          <button className="button primary" type="submit" disabled={blocked || weekOpen}>{saving ? 'Salvando…' : 'Pedir demissão'}</button>
+        </form>
+      )}
+
+      {mode === 'hire' && (
+        <form className="career-change-form" id="career-hire-editor" onSubmit={submitHiring}>
+          <Field label="Empresa"><input id="career-hiring-company" value={company} maxLength="140" onChange={(event) => setCompany(event.target.value)} placeholder={`Ex.: ${game.companyPlaceholder}`} required /></Field>
+          <Field label="Primeiro dia nela"><select value={companyEffectiveDay} onChange={(event) => setCompanyEffectiveDay(event.target.value)} required>{WEEKDAYS}</select></Field>
+          {weekOpen && <p className="note warning">Feche antes a semana no Holerite: ainda há entregas a pagar.</p>}
+          <button className="button primary" type="submit" disabled={blocked || weekOpen}>{saving ? 'Salvando…' : 'Entrar na empresa'}</button>
         </form>
       )}
 

@@ -99,7 +99,7 @@ export default function HistoryTab({ career, state }) {
               rowKey={(event, index) => event.id || `${careerEvents.length - index}`}
               empty="Nenhuma mudança até aqui."
               columns={[
-                { key: 'event', label: 'Mudança', className: 'main', render: (event) => <strong>{careerEventLabel(event.type)}</strong> },
+                { key: 'event', label: 'Mudança', className: 'main', render: (event) => <strong>{careerEventLabel(event)}</strong> },
                 { key: 'detail', label: 'De → para', render: (event) => careerEventDescription(event) },
                 { key: 'day', label: 'Vale desde', render: (event) => effectiveDay(event.effectiveDate) },
               ]}

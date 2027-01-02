@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { createCareerTableRows } from '../lib/csv.js'
 import { totalMiles } from '../lib/phase1.js'
-import { averageRating, courierGame, earnsCourierBonus, isCourierCareer } from './courier.js'
+import { buildWeeklyDateTimeRange } from '../lib/tripWeek.js'
+import { averageRating, courierGame, duringCompanyHours, earnsCourierBonus, isCourierCareer, ownDeliveryEarnings } from './courier.js'
 import { getGame, getGameForCareer } from './games.js'
 
 const delivery = (customerRating, miles = 100) => ({ careerPhase: 0, courierCargo: 'PACKAGE', customerRating, miles, week: 1 })
@@ -36,6 +37,20 @@ describe('courier (Phase 0)', () => {
     expect(earnsCourierBonus([delivery(5), delivery(5)])).toBe(false)
     expect(earnsCourierBonus([delivery(5), delivery(5), delivery(4)])).toBe(true)
     expect(earnsCourierBonus([delivery(5), delivery(4), delivery(4)])).toBe(false)
+  })
+
+  it('takes the cost of the car from an own delivery', () => {
+    expect(ownDeliveryEarnings(120, { exchangeRate: 1 })).toEqual({ income: 168, cost: 91.8, profit: 76.2 })
+    expect(ownDeliveryEarnings(100, { exchangeRate: 5 })).toEqual({ income: 700, cost: 382.5, profit: 317.5 })
+  })
+
+  it('knows when a delivery uses the time of the company', () => {
+    const during = (...schedule) => duringCompanyHours(buildWeeklyDateTimeRange(...schedule))
+    expect(during('monday', '05:00', 'monday', '07:00')).toBe(false)
+    expect(during('monday', '05:00', 'monday', '07:01')).toBe(true)
+    expect(during('friday', '15:30', 'friday', '20:00')).toBe(false)
+    expect(during('saturday', '08:00', 'sunday', '18:00')).toBe(false)
+    expect(during('sunday', '20:00', 'monday', '08:00')).toBe(true)
   })
 
   it('keeps deliveries out of the trucker distance and of the exported file', () => {
