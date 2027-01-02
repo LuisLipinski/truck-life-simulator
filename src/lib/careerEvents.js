@@ -1,3 +1,5 @@
+import { formatCurrency } from './money.js'
+
 export const CAREER_EVENT_TYPES = Object.freeze({
   PROFILE_UPDATED: 'PROFILE_UPDATED',
   EMPLOYER_CHANGED: 'EMPLOYER_CHANGED',
@@ -5,8 +7,9 @@ export const CAREER_EVENT_TYPES = Object.freeze({
 })
 
 export function createCareerEvent({ type, effectiveDate, changes, recordedAt = new Date().toISOString() }) {
+  // Só guarda o que mudou de verdade; detalhes sem antes e depois, como a rescisão, ficam como vieram.
   const normalizedChanges = Object.fromEntries(
-    Object.entries(changes || {}).filter(([, change]) => change && JSON.stringify(change.previous) !== JSON.stringify(change.next)),
+    Object.entries(changes || {}).filter(([, change]) => change && (!('next' in change) || JSON.stringify(change.previous) !== JSON.stringify(change.next))),
   )
   return {
     id: `career_event_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -80,7 +83,8 @@ export function careerEventDescription(event) {
     return labels.join(' • ') || 'Perfil atualizado'
   }
   if (event?.type === CAREER_EVENT_TYPES.EMPLOYER_CHANGED) {
-    return `“${changes.company?.previous || '—'}” → “${changes.company?.next || '—'}”`
+    const settlement = Number(changes.settlement?.amount || 0) > 0 ? `, com ${formatCurrency(changes.settlement.amount, changes.settlement.currency)} de rescisão` : ''
+    return `“${changes.company?.previous || '—'}” → “${changes.company?.next || '—'}”${settlement}`
   }
   if (event?.type === CAREER_EVENT_TYPES.BASE_CHANGED) {
     return `“${changes.base?.previous?.city || '—'}” → “${changes.base?.next?.city || '—'}”`

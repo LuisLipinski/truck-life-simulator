@@ -104,7 +104,7 @@ export default function RulesTab({ level = 1 }) {
         <ul>
           <li>A reserva de emergência fica separada do saldo e rende 3,25% ao ano, aos poucos, a cada {monthly ? 'mês' : 'semana'} fechad{monthly ? 'o' : 'a'}.</li>
           <li>Multas e acidentes podem sair do saldo na hora ou do próximo holerite. Se o holerite não cobrir tudo, o resto fica para o seguinte.</li>
-          <li>Ao comprar o caminhão, você pede demissão. A empresa paga o que {game.countryName || game.stateName || 'a sede'} manda pagar nesse caso, como férias não tiradas, e o valor aparece na entrada da Fase 2.</li>
+          <li>Trocar de empresa ou comprar o caminhão é pedir demissão. A empresa paga o que {game.countryName || game.stateName || 'a sede'} manda pagar nesse caso, como férias não tiradas, e você vê o valor antes de confirmar.</li>
         </ul>
       </Rule>
 

@@ -418,6 +418,40 @@ describe('career profile and effective changes', () => {
     expect(loadPhase1State(careerId).trips.map((trip) => trip.employer)).toEqual(['Test Logistics', 'Future Logistics'])
   })
 
+  it('credits the settlement of the old company once when the driver changes it', async () => {
+    const careerId = seedCareer({ level: 1, miles: 0 })
+    const saved = JSON.parse(localStorage.getItem(phase1StorageKey(careerId)))
+    localStorage.setItem(phase1StorageKey(careerId), JSON.stringify({
+      ...saved,
+      currentWeek: 2,
+      closedWeeks: [{ periodType: 'week', week: 1, weeks: [1], endWeek: 1, gross: 1300, taxes: 325, deposit: 975, employer: 'Test Logistics' }],
+    }))
+    const changeTo = async (company) => {
+      act(() => container.querySelector('button[aria-label="Editar empresa"]').click())
+      setInputValue(container.querySelector('#career-new-company'), company)
+      await act(async () => {
+        container.querySelector('.career-change-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+        await Promise.resolve()
+      })
+      await act(async () => {
+        document.querySelector('.react-confirm-confirm').click()
+        await Promise.resolve()
+      })
+    }
+    renderCareer(careerId, { openJournal: false })
+    await changeTo('Future Logistics')
+
+    const state = loadPhase1State(careerId)
+    expect(state.balance).toBe(5037.5)
+    expect(state.history.at(-1)).toMatchObject({ type: 'Rescisão', desc: 'Rescisão da Test Logistics', value: 37.5, balance: 5037.5 })
+    expect(state.closedWeeks[0].exitSettled).toBe(true)
+    expect(getCareer(careerId).events[0].changes.settlement).toMatchObject({ amount: 37.5, currency: 'USD' })
+
+    remountCareer(careerId, { openJournal: false })
+    await changeTo('Third Logistics')
+    expect(loadPhase1State(careerId).balance).toBe(5037.5)
+  })
+
   it('moves the ATS base after confirmation and applies the new financial profile only to open defaults', async () => {
     const careerId = seedCareer({ level: 1, miles: 50 })
     renderCareer(careerId, { openJournal: false })
